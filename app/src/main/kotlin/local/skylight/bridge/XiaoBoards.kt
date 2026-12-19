@@ -8,6 +8,8 @@ import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 internal data class UsbInventory(
     val authorizedSerials: List<String>,
@@ -21,7 +23,6 @@ internal data class UsbInventory(
 
 internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
     val manager: UsbManager = context.getSystemService(UsbManager::class.java)
-    private val boardLocks = Side.entries.associateWith { Any() }
 
     fun devices(): List<UsbDevice> = manager.deviceList.values
         .filter { it.vendorId == 0x2886 && it.productId == 0x0062 }
@@ -46,12 +47,32 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
         return UsbInventory(authorized.mapNotNull(::serial), unauthorized.isNotEmpty())
     }
 
-    fun send(side: Side, command: String): SkylightReply = synchronized(boardLocks.getValue(side)) {
-        val device = find(side) ?: throw BridgeHttp.Failure(503, "board_unavailable")
-        exchange(device, command)
+    fun send(side: Side, command: String): SkylightReply = boardLocks.getValue(side).withLock {
+        val action = command.substringBefore(' ')
+        exchange(assignedDevice(side), "velux skylight $command", 5_500L) { line ->
+            if (line.startsWith('{')) decodeSkylightReply(line, action) else null
+        }
     }
 
-    private fun exchange(device: UsbDevice, command: String): SkylightReply {
+    fun firmwareVersion(side: Side): FirmwareVersion {
+        val lock = boardLocks.getValue(side)
+        if (!lock.tryLock()) throw BridgeHttp.Failure(503, "board_busy")
+        try {
+            return exchange(assignedDevice(side), "getVersion", 1_500L, ::decodeFirmwareVersion)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private fun assignedDevice(side: Side): UsbDevice =
+        find(side) ?: throw BridgeHttp.Failure(503, "board_unavailable")
+
+    private fun <T : Any> exchange(
+        device: UsbDevice,
+        command: String,
+        timeoutMillis: Long,
+        decode: (String) -> T?
+    ): T {
         val connection = try {
             manager.openDevice(device)
         } catch (_: SecurityException) {
@@ -69,8 +90,8 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
             val buffer = ByteArray(512)
             val flushAt = SystemClock.elapsedRealtime() + 125
             while (SystemClock.elapsedRealtime() < flushAt) serial.read(buffer, 30)
-            serial.write("velux skylight $command\r\n".toByteArray(Charsets.US_ASCII), 500)
-            return receive(serial, buffer, command)
+            serial.write("$command\r\n".toByteArray(Charsets.US_ASCII), 500)
+            return receive(serial, buffer, timeoutMillis, decode)
         } catch (_: IOException) {
             throw BridgeHttp.Failure(502, "serial_io_failed")
         } catch (_: RuntimeException) {
@@ -86,9 +107,13 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
         }
     }
 
-    private fun receive(port: UsbSerialPort, buffer: ByteArray, command: String): SkylightReply {
-        val deadline = SystemClock.elapsedRealtime() + 5500
-        val action = command.substringBefore(' ')
+    private fun <T : Any> receive(
+        port: UsbSerialPort,
+        buffer: ByteArray,
+        timeoutMillis: Long,
+        decode: (String) -> T?
+    ): T {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMillis
         val line = ByteArrayOutputStream(256)
         while (SystemClock.elapsedRealtime() < deadline && !Thread.currentThread().isInterrupted) {
             val length = port.read(buffer, 100)
@@ -99,13 +124,14 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
                 }
                 val candidate = line.toString(Charsets.UTF_8.name()).trim()
                 line.reset()
-                if (candidate.startsWith('{')) {
-                    decodeSkylightReply(candidate, action)?.let {
-                        return it
-                    }
-                }
+                decode(candidate)?.let { return it }
             }
         }
         throw BridgeHttp.Failure(504, "board_response_timeout")
+    }
+
+    private companion object {
+        // The activity and foreground service both use these USB ports.
+        val boardLocks = Side.entries.associateWith { ReentrantLock() }
     }
 }

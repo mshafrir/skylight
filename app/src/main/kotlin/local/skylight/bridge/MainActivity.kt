@@ -27,9 +27,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import java.net.Inet4Address
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 class MainActivity : ComponentActivity() {
     private lateinit var config: BridgeConfig
@@ -138,14 +140,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun choose(side: Side) {
-        if (BridgeService.status.value.active) {
-            message = "Stop the bridge before changing USB assignments."
-            refresh()
+        if (pendingSide != null) return
+        val current = config.serial(side)
+        val status = BridgeService.status.value
+        if (status.active) {
+            if (status == BridgeStatus.Running && current != null) {
+                dialog = BridgeDialog.Choose("${side.label} XIAO", listOf(versionOption(side)))
+            } else {
+                message = "Stop the bridge before changing USB assignments."
+                refresh()
+            }
             return
         }
-        if (pendingSide != null) return
         val devices = boards.devices()
-        val current = config.serial(side)
         if (devices.isEmpty() && current == null) {
             message = "No XIAO found. Connect a board with a USB data cable."
             refresh()
@@ -164,13 +171,42 @@ class MainActivity : ComponentActivity() {
             }
         }.toMutableList()
         if (current != null) {
+            options += versionOption(side)
             options += BridgeDialog.Option("Forget $current") {
                 config.assign(side, null)
                 message = null
                 refresh()
             }
         }
-        dialog = BridgeDialog.Choose(side, options)
+        dialog = BridgeDialog.Choose("Assign ${side.label}", options)
+    }
+
+    private fun versionOption(side: Side) = BridgeDialog.Option("Check firmware version") {
+        val pending = BridgeDialog.Firmware(side)
+        dialog = pending
+        lifecycleScope.launch {
+            val result = try {
+                pending.copy(
+                    version = runInterruptible(Dispatchers.IO) {
+                        boards.firmwareVersion(side)
+                    }
+                )
+            } catch (failure: BridgeHttp.Failure) {
+                pending.copy(
+                    error = when (failure.code) {
+                        "board_unavailable", "usb_permission_required" ->
+                            "Connect and authorize the assigned XIAO first."
+
+                        "board_busy" -> "The XIAO is busy. Try again in a moment."
+
+                        "board_response_timeout" -> "The XIAO did not report version information."
+
+                        else -> "USB communication failed. Check the XIAO connection and try again."
+                    }
+                )
+            }
+            if (dialog === pending) dialog = result
+        }
     }
 
     private fun authorize(side: Side, device: UsbDevice) {

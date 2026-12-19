@@ -29,6 +29,11 @@ open the app to authorize it and select **Start bridge**. Boot startup only star
 listener. The TV's standby policy determines whether USB and Wi-Fi stay
 available with the screen off.
 
+Open **Manage USB → Check firmware version** for an assigned board to read its
+RAIL version and build timestamp. The check can run while the bridge is active
+and sends no movement commands. The build timestamp describes the firmware
+image on the board, and the RAIL version identifies the radio library.
+
 ## Home Assistant connection
 
 Use the displayed address from Home Assistant or a computer on the same LAN. The bridge

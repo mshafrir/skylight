@@ -16,6 +16,26 @@ class BridgeUsbScreenTest {
     val compose = createComposeRule()
 
     @Test
+    fun showsTheReportedRailVersionAndBuildTimestamp() {
+        compose.setContent {
+            SkylightTheme {
+                BridgePopup(
+                    BridgeDialog.Firmware(
+                        Side.LEFT,
+                        FirmwareVersion("2.22.1", "Dec  8 2026 13:42:10")
+                    ),
+                    onDismiss = {},
+                    onCopy = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText("LEFT firmware").assertIsDisplayed()
+        compose.onNodeWithText("RAIL version 2.22.1").assertIsDisplayed()
+        compose.onNodeWithText("Build timestamp Dec  8 2026 13:42:10").assertIsDisplayed()
+    }
+
+    @Test
     fun explainsHowToAuthorizeAnUnidentifiedBoard() {
         val inventory = mutableStateOf(UsbInventory(emptyList(), permissionRequired = true))
         showBridge(inventory)

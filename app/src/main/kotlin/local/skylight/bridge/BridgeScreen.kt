@@ -156,7 +156,12 @@ internal data class BridgeUiState(
 
 internal sealed interface BridgeDialog {
     data class Option(val label: String, val select: () -> Unit)
-    data class Choose(val side: Side, val options: List<Option>) : BridgeDialog
+    data class Choose(val title: String, val options: List<Option>) : BridgeDialog
+    data class Firmware(
+        val side: Side,
+        val version: FirmwareVersion? = null,
+        val error: String? = null
+    ) : BridgeDialog
     data class Token(val value: String) : BridgeDialog
     data class Events(val entries: List<BridgeLog.Event>) : BridgeDialog
 }
@@ -496,7 +501,7 @@ internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (S
                 when (dialog) {
                     is BridgeDialog.Choose -> {
                         Text(
-                            "Assign ${dialog.side.label}",
+                            dialog.title,
                             style = MaterialTheme.typography.headlineSmall
                         )
                         dialog.options.forEach { option ->
@@ -504,6 +509,20 @@ internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (S
                                 onDismiss()
                                 option.select()
                             }
+                        }
+                    }
+
+                    is BridgeDialog.Firmware -> {
+                        Text(
+                            "${dialog.side.label} firmware",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        val version = dialog.version
+                        if (version != null) {
+                            Text("RAIL version ${version.railVersion}")
+                            Text("Build timestamp ${version.builtAt ?: "unavailable"}")
+                        } else {
+                            Text(dialog.error ?: "Reading version…")
                         }
                     }
 
