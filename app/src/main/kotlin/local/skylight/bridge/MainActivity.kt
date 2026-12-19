@@ -1,6 +1,5 @@
 package local.skylight.bridge
 
-import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -11,7 +10,6 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +18,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.core.content.getSystemService
+import androidx.core.os.postDelayed
 import java.net.Inet4Address
 
 class MainActivity : ComponentActivity() {
@@ -44,12 +46,8 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             val side = pendingSide ?: return
             if (intent.action != PERMISSION_ACTION) return
-            val device = if (Build.VERSION.SDK_INT >= 33) {
-                intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-            } ?: return
+            val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                ?: return
             if (device.deviceId != pendingDeviceId) return
             pendingSide = null
             pendingDeviceId = null
@@ -70,7 +68,12 @@ class MainActivity : ComponentActivity() {
         boards = XiaoBoards(this, config)
         pendingSide = Side.entries.firstOrNull { it.route == savedInstanceState?.getString("usb_side") }
         pendingDeviceId = pendingSide?.let { savedInstanceState?.getInt("usb_id") }
-        registerUsbPermissionReceiver()
+        ContextCompat.registerReceiver(
+            this,
+            permissionResult,
+            IntentFilter(PERMISSION_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         refresh()
         setContent {
             SkylightTheme {
@@ -89,17 +92,6 @@ class MainActivity : ComponentActivity() {
                     BridgePopup(it, onDismiss = { dialog = null }, onCopy = ::copyToken)
                 }
             }
-        }
-    }
-
-    @SuppressLint("UnspecifiedRegisterReceiverFlag")
-    private fun registerUsbPermissionReceiver() {
-        val filter = IntentFilter(PERMISSION_ACTION)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(permissionResult, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            // On older Android versions only an app signed with our key may send this broadcast.
-            registerReceiver(permissionResult, filter, USB_RESULT_PERMISSION, null)
         }
     }
 
@@ -141,7 +133,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun networkAddress(): String? {
-        val manager = getSystemService(ConnectivityManager::class.java)
+        val manager = getSystemService<ConnectivityManager>() ?: return null
         return manager.getLinkProperties(manager.activeNetwork)?.linkAddresses
             ?.map { it.address }?.filterIsInstance<Inet4Address>()?.firstOrNull()?.hostAddress
     }
@@ -235,10 +227,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         refresh()
-        handler.postDelayed({
+        handler.postDelayed(350) {
             starting = false
             refresh()
-        }, 350)
+        }
     }
 
     private fun copyToken(token: String) {
@@ -249,6 +241,5 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val PERMISSION_ACTION = "local.skylight.bridge.USB_PERMISSION"
-        private const val USB_RESULT_PERMISSION = "local.skylight.bridge.permission.USB_RESULT"
     }
 }

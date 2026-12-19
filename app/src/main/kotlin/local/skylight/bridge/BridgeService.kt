@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.os.postDelayed
 import org.json.JSONObject
 import java.io.IOException
 
@@ -108,7 +109,7 @@ class BridgeService : Service() {
     private fun connections(boards: XiaoBoards) = Side.entries.associateWith { boards.find(it) != null }
 
     private fun watchUsb(boards: XiaoBoards, previous: Map<Side, Boolean>) {
-        handler.postDelayed({
+        handler.postDelayed(5_000L) {
             val connected = connections(boards)
             for ((side, online) in connected) {
                 if (previous[side] != online) {
@@ -119,7 +120,7 @@ class BridgeService : Service() {
                 }
             }
             watchUsb(boards, connected)
-        }, 5_000L)
+        }
     }
 
     private fun health(config: BridgeConfig, boards: XiaoBoards, startedAt: Long): String {

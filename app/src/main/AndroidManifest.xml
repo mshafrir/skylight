@@ -2,9 +2,6 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
-    <permission android:name="local.skylight.bridge.permission.USB_RESULT"
-        android:protectionLevel="signature" />
-    <uses-permission android:name="local.skylight.bridge.permission.USB_RESULT" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
