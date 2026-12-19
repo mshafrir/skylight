@@ -53,11 +53,8 @@ internal fun decodeSkylightReply(line: String, action: String): SkylightReply? {
     val position = rawPosition.intOrNull
         ?: rawPosition.doubleOrNull?.takeIf { it.isFinite() }?.toInt()
         ?: return null
-    val paired = when (event.primitive("paired")?.content?.lowercase()) {
-        "true" -> true
-        "false" -> false
-        else -> return null
-    }
+    val paired = event.primitive("paired")?.content?.lowercase()?.toBooleanStrictOrNull()
+        ?: return null
     return SkylightReply(expectedType, "skylight", action, position, paired)
 }
 

@@ -1,0 +1,22 @@
+[Unit]
+Description=ACME certificate renewal for the Skylight Bridge
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=caddy
+Group=caddy
+Environment=HOME=/var/lib/caddy
+EnvironmentFile=/etc/caddy/cloudflare.env
+ExecStart=/usr/bin/caddy run --config /etc/caddy/skylight-certificate.json
+Restart=on-failure
+RestartSec=15s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/caddy
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

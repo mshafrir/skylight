@@ -1,0 +1,56 @@
+- id: skylight_bridge_certificate_expiry_alert
+  alias: Skylight Bridge certificate expires soon
+  description: Notify the phone each morning in the last 14 days of the certificate served by the TV.
+  triggers:
+    - trigger: time
+      at: '09:00:00'
+  conditions:
+    - condition: template
+      value_template: >-
+        {% set expires = as_datetime(states('sensor.skylight_bridge_example_invalid_8788_cert_expiry'), none) %}
+        {{ expires is not none and now() < expires <= now() + timedelta(days=14) }}
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: Skylight Bridge certificate expires soon
+        message: >-
+          {% set expires = as_datetime(states('sensor.skylight_bridge_example_invalid_8788_cert_expiry'), none) %}
+          The TV's HTTPS certificate {{ 'expires on ' ~ as_local(expires).strftime('%b %d, %Y') if expires is not none else 'is due to expire soon' }}.
+          Check the certificate deployment. If ADB is off, turn it on so the job can install the renewed certificate.
+        data:
+          tag: skylight-bridge-certificate-expiry
+  mode: single
+
+- id: skylight_bridge_health_alert
+  alias: Skylight Bridge unhealthy for five minutes
+  description: Notify the phone when the bridge is unreachable or reports a persistent USB problem.
+  triggers:
+    - trigger: template
+      value_template: >-
+        {{ states('sensor.skylight_bridge_health') in ['degraded', 'unavailable', 'unknown'] }}
+      for:
+        minutes: 5
+    - trigger: homeassistant
+      event: start
+      id: startup
+  actions:
+    - if:
+        - condition: trigger
+          id: startup
+      then:
+        - wait_template: "{{ is_state('sensor.skylight_bridge_health', 'healthy') }}"
+          timeout: '00:05:00'
+        - condition: template
+          value_template: "{{ not wait.completed }}"
+    - condition: template
+      value_template: >-
+        {{ states('sensor.skylight_bridge_health') in ['degraded', 'unavailable', 'unknown'] }}
+    - action: notify.mobile_app_your_phone
+      data:
+        title: Skylight Bridge needs attention
+        message: >-
+          The bridge has reported {{ states('sensor.skylight_bridge_health') }} for at least five minutes.
+          Check the TV, USB boards, and certificate.
+        data:
+          tag: skylight-bridge-health
+  mode: restart

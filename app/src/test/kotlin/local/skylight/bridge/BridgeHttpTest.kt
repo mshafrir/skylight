@@ -1,5 +1,6 @@
 package local.skylight.bridge
 
+import java.net.InetAddress
 import java.net.Socket
 import java.net.URI
 import java.net.http.HttpClient
@@ -9,6 +10,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,7 +27,7 @@ class BridgeHttpTest {
     @Test
     fun routesAuthorizedCommandsAndPreservesDeviceErrors() {
         val calls = CopyOnWriteArrayList<Pair<Side, String>>()
-        BridgeHttp(0, "test-token", health = { bridgeHealth }) { side, command ->
+        BridgeHttp(0, { "test-token" }, { null }, health = { bridgeHealth }) { side, command ->
             calls.add(side to command)
             when (side to command) {
                 Side.RIGHT to "status" -> throw BridgeHttp.Failure(503, "board_unavailable")
@@ -97,7 +99,7 @@ class BridgeHttpTest {
         val commandInterrupted = CountDownLatch(1)
         val boardReply = CountDownLatch(1)
 
-        BridgeHttp(0, "test-token", health = { bridgeHealth }) { _, _ ->
+        BridgeHttp(0, { "test-token" }, { null }, health = { bridgeHealth }) { _, _ ->
             commandStarted.countDown()
             try {
                 boardReply.await(15, TimeUnit.SECONDS)
@@ -132,16 +134,54 @@ class BridgeHttpTest {
         }
     }
 
+    @Test
+    fun restrictsCommandsToTheSocketPeerAndAppliesAccessChangesDuringRuntime() {
+        val allowedPeer = AtomicReference<InetAddress?>()
+        val token = AtomicReference("test-token")
+        val calls = CopyOnWriteArrayList<String>()
+        BridgeHttp(0, token::get, allowedPeer::get, health = { bridgeHealth }) { _, command ->
+            calls += command
+            skylight
+        }.use { server ->
+            val port = server.port
+            val otherPeer = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 2))
+            allowedPeer.set(otherPeer)
+            assertEquals(
+                403,
+                request(port, "/left/open", "POST", forwardedFor = "127.0.0.2").statusCode()
+            )
+            assertEquals(403, request(port, "/health", "GET").statusCode())
+            assertTrue(calls.isEmpty())
+
+            allowedPeer.set(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+            assertEquals(401, request(port, "/left/open", "POST", null).statusCode())
+            assertEquals(200, request(port, "/left/open", "POST").statusCode())
+
+            token.set("rotated-token")
+            assertEquals(401, request(port, "/right/close", "POST").statusCode())
+            assertEquals(
+                200,
+                request(port, "/right/close", "POST", "Bearer rotated-token").statusCode()
+            )
+            assertEquals(listOf("open", "close"), calls)
+
+            allowedPeer.set(null)
+            assertEquals(200, request(port, "/health", "GET", "Bearer rotated-token").statusCode())
+        }
+    }
+
     private fun request(
         port: Int,
         path: String,
         method: String,
-        authorization: String? = "Bearer test-token"
+        authorization: String? = "Bearer test-token",
+        forwardedFor: String? = null
     ): HttpResponse<String> {
         val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
             .timeout(Duration.ofSeconds(5))
             .method(method, HttpRequest.BodyPublishers.noBody())
         if (authorization != null) request.header("Authorization", authorization)
+        if (forwardedFor != null) request.header("X-Forwarded-For", forwardedFor)
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
     }
 }

@@ -25,7 +25,8 @@ class BridgeUsbScreenTest {
                         FirmwareVersion("2.22.1", "Dec  8 2026 13:42:10")
                     ),
                     onDismiss = {},
-                    onCopy = {}
+                    onCopy = {},
+                    onRotate = {}
                 )
             }
         }

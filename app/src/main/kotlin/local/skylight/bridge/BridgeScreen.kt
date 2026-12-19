@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
@@ -487,13 +490,28 @@ private fun BridgeButton(
 }
 
 @Composable
-internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (String) -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
+internal fun BridgePopup(
+    dialog: BridgeDialog,
+    onDismiss: () -> Unit,
+    onCopy: (String) -> Unit,
+    onRotate: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            securePolicy = if (dialog is BridgeDialog.Token) {
+                SecureFlagPolicy.SecureOn
+            } else {
+                SecureFlagPolicy.Inherit
+            }
+        )
+    ) {
         Surface(
             modifier = Modifier.fillMaxWidth().border(1.dp, Line, PanelShape),
             shape = PanelShape
         ) {
             val focus = LocalFocusManager.current
+            var confirmRotation by remember(dialog) { mutableStateOf(false) }
             Column(
                 Modifier.padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp)
@@ -528,21 +546,32 @@ internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (S
 
                     is BridgeDialog.Token -> {
                         Text("Access token", style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            dialog.value,
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Lime
-                        )
-                        BridgeButton("Copy", onClick = { onCopy(dialog.value) })
+                        if (confirmRotation) {
+                            Text(
+                                "The current token will stop working. Update the Home Assistant secret with the new token."
+                            )
+                            BridgeButton("Cancel rotation") { confirmRotation = false }
+                            BridgeButton("Confirm rotation", onClick = onRotate)
+                        } else {
+                            Text(
+                                dialog.value,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Lime
+                            )
+                            BridgeButton("Copy", onClick = { onCopy(dialog.value) })
+                            BridgeButton("Rotate token") { confirmRotation = true }
+                        }
                     }
 
                     is BridgeDialog.Events -> RecentEvents(dialog.entries)
                 }
-                Spacer(Modifier.height(1.dp))
-                BridgeButton("Done", onClick = onDismiss)
+                if (!confirmRotation) {
+                    Spacer(Modifier.height(1.dp))
+                    BridgeButton("Done", onClick = onDismiss)
+                }
             }
-            LaunchedEffect(Unit) { focus.moveFocus(FocusDirection.Enter) }
+            LaunchedEffect(dialog, confirmRotation) { focus.moveFocus(FocusDirection.Enter) }
         }
     }
 }

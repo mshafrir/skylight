@@ -14,6 +14,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import java.io.IOException
+import java.security.GeneralSecurityException
+import javax.net.ServerSocketFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -35,7 +37,7 @@ internal sealed interface BridgeStatus {
 }
 
 class BridgeService : Service() {
-    private var server: BridgeHttp? = null
+    private val listeners = mutableListOf<BridgeHttp>()
     private var wakeLock: PowerManager.WakeLock? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main.immediate)
     private lateinit var events: BridgeLog
@@ -47,7 +49,7 @@ class BridgeService : Service() {
 
     @SuppressLint("WakelockTimeout")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (server != null) return START_NOT_STICKY
+        if (listeners.isNotEmpty()) return START_NOT_STICKY
         if (intent?.action != ACTION_START) {
             return rejectStart(
                 startId,
@@ -87,21 +89,20 @@ class BridgeService : Service() {
 
         try {
             val startedAt = SystemClock.elapsedRealtime()
-            server =
-                BridgeHttp(BridgeConfig.PORT, config.token(), {
-                    health(config, boards, startedAt)
-                }) { side, command ->
-                    try {
-                        boards.send(side, command)
-                    } catch (failure: BridgeHttp.Failure) {
-                        val action = command.substringBefore(' ')
-                        events.record(
-                            "${side.label} $action failed: ${failure.code}.",
-                            usbError = true
-                        )
-                        throw failure
-                    }
-                }
+            val tls = BridgeTls(this)
+            if (tls.configured) {
+                listen(BridgeTls.PORT, tls.context().serverSocketFactory, config, boards, startedAt)
+            }
+            if (config.httpEnabled) {
+                listen(
+                    BridgeConfig.PORT,
+                    ServerSocketFactory.getDefault(),
+                    config,
+                    boards,
+                    startedAt
+                )
+            }
+            check(listeners.isNotEmpty()) { "No bridge listener was configured." }
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SkylightBridge:server")
                 .also { it.acquire() }
@@ -109,8 +110,13 @@ class BridgeService : Service() {
             events.record("Bridge started.")
             watchUsb(boards, connected)
         } catch (_: IOException) {
-            mutableStatus.value = BridgeStatus.Failed("Port ${BridgeConfig.PORT} is unavailable.")
-            events.record("Startup failed: port ${BridgeConfig.PORT} is unavailable.")
+            mutableStatus.value =
+                BridgeStatus.Failed("Could not open a bridge listener or read its identity.")
+            events.record("Startup failed: could not open a bridge listener.")
+            stopSelf(startId)
+        } catch (_: GeneralSecurityException) {
+            mutableStatus.value = BridgeStatus.Failed("The HTTPS identity could not be loaded.")
+            events.record("Startup failed: the HTTPS identity could not be loaded.")
             stopSelf(startId)
         } catch (_: RuntimeException) {
             mutableStatus.value = BridgeStatus.Failed(
@@ -120,6 +126,30 @@ class BridgeService : Service() {
             stopSelf(startId)
         }
         return START_NOT_STICKY
+    }
+
+    private fun listen(
+        port: Int,
+        sockets: ServerSocketFactory,
+        config: BridgeConfig,
+        boards: XiaoBoards,
+        startedAt: Long
+    ) {
+        listeners += BridgeHttp(
+            port,
+            token = config::token,
+            trustedClient = { config.trustedClient },
+            health = { health(config, boards, startedAt) },
+            socketFactory = sockets
+        ) { side, command ->
+            try {
+                boards.send(side, command)
+            } catch (failure: BridgeHttp.Failure) {
+                val action = command.substringBefore(' ')
+                events.record("${side.label} $action failed: ${failure.code}.", usbError = true)
+                throw failure
+            }
+        }
     }
 
     private fun rejectStart(startId: Int, reason: String, event: String): Int {
@@ -171,14 +201,12 @@ class BridgeService : Service() {
     }
 
     private fun health(config: BridgeConfig, boards: XiaoBoards, startedAt: Long): BridgeHealth {
-        val connected = connections(boards)
-        val assigned = Side.entries.filter { config.serial(it) != null }
-        val slots = Side.entries.associate { side ->
-            side.route to
-                SlotHealth(assigned = side in assigned, connected = connected.getValue(side))
+        val slots = connections(boards).entries.associate { (side, connected) ->
+            side.route to SlotHealth(assigned = config.serial(side) != null, connected = connected)
         }
+        val assigned = slots.values.filter(SlotHealth::assigned)
         return BridgeHealth(
-            healthy = assigned.isNotEmpty() && assigned.all { connected.getValue(it) },
+            healthy = assigned.isNotEmpty() && assigned.all(SlotHealth::connected),
             uptimeSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000,
             slots = slots,
             lastUsbError = events.lastUsbError()
@@ -208,8 +236,8 @@ class BridgeService : Service() {
         serviceScope.cancel()
         val wasRunning = status.value == BridgeStatus.Running
         mutableStatus.update { if (it.active) BridgeStatus.Stopped else it }
-        server?.close()
-        server = null
+        listeners.forEach(BridgeHttp::close)
+        listeners.clear()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)

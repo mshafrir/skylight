@@ -105,7 +105,12 @@ class MainActivity : ComponentActivity() {
                     }
                 )
                 dialog?.let {
-                    BridgePopup(it, onDismiss = { dialog = null }, onCopy = ::copyToken)
+                    BridgePopup(
+                        it,
+                        onDismiss = { dialog = null },
+                        onCopy = ::copyToken,
+                        onRotate = { dialog = BridgeDialog.Token(config.rotateToken()) }
+                    )
                 }
             }
         }
@@ -126,7 +131,8 @@ class MainActivity : ComponentActivity() {
         val inventory = boards.inventory()
         ui = BridgeUiState(
             boards = inventory.rows(config::serial),
-            address = networkAddress()?.let { "http://$it:${BridgeConfig.PORT}" },
+            address = config.tlsHostname?.let { "https://$it:${BridgeTls.PORT}" }
+                ?: networkAddress()?.let { "http://$it:${BridgeConfig.PORT}" },
             usbPermissionRequired = inventory.permissionRequired,
             startOnBoot = config.startOnBoot,
             warning = message
@@ -136,7 +142,7 @@ class MainActivity : ComponentActivity() {
     private fun networkAddress(): String? {
         val manager = getSystemService<ConnectivityManager>() ?: return null
         return manager.getLinkProperties(manager.activeNetwork)?.linkAddresses
-            ?.map { it.address }?.filterIsInstance<Inet4Address>()?.firstOrNull()?.hostAddress
+            ?.firstNotNullOfOrNull { (it.address as? Inet4Address)?.hostAddress }
     }
 
     private fun choose(side: Side) {
@@ -159,23 +165,21 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val options = devices.map { device ->
-            val serial = boards.serial(device)
-            val label = if (serial != null) {
-                "XIAO  ·  $serial"
-            } else {
-                "Authorize XIAO on USB device ${device.deviceId}"
+        val options = buildList {
+            devices.mapTo(this) { device ->
+                val label = boards.serial(device)?.let { "XIAO  ·  $it" }
+                    ?: "Authorize XIAO on USB device ${device.deviceId}"
+                BridgeDialog.Option(label) { authorize(side, device) }
             }
-            BridgeDialog.Option(label) {
-                authorize(side, device)
-            }
-        }.toMutableList()
-        if (current != null) {
-            options += versionOption(side)
-            options += BridgeDialog.Option("Forget $current") {
-                config.assign(side, null)
-                message = null
-                refresh()
+            if (current != null) {
+                add(versionOption(side))
+                add(
+                    BridgeDialog.Option("Forget $current") {
+                        config.assign(side, null)
+                        message = null
+                        refresh()
+                    }
+                )
             }
         }
         dialog = BridgeDialog.Choose("Assign ${side.label}", options)

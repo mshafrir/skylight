@@ -1,0 +1,27 @@
+{
+  "admin": {"disabled": true},
+  "apps": {
+    "tls": {
+      "certificates": {"automate": ["skylight-bridge.example.invalid"]},
+      "automation": {
+        "policies": [{
+          "subjects": ["skylight-bridge.example.invalid"],
+          "issuers": [{
+            "module": "acme",
+            "ca": "https://acme-v02.api.letsencrypt.org/directory",
+            "challenges": {
+              "http": {"disabled": true},
+              "tls-alpn": {"disabled": true},
+              "dns": {
+                "provider": {
+                  "name": "cloudflare",
+                  "api_token": "{env.CLOUDFLARE_API_TOKEN}"
+                }
+              }
+            }
+          }]
+        }]
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+[Unit]
+Description=Install the current ACME certificate on the Bravia
+Wants=network-online.target
+After=network-online.target caddy-skylight-certificate.service
+
+[Service]
+Type=oneshot
+User=skylight-deploy
+Group=skylight-deploy
+Environment=HOME=/var/lib/skylight-certificate-deploy
+EnvironmentFile=/etc/skylight-certificate-deploy.conf
+LoadCredential=server.crt:/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/skylight-bridge.example.invalid/skylight-bridge.example.invalid.crt
+LoadCredential=server.key:/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/skylight-bridge.example.invalid/skylight-bridge.example.invalid.key
+ExecStart=/usr/local/libexec/renew-bravia-certificate
+StateDirectory=skylight-certificate-deploy
+StateDirectoryMode=0700
+RuntimeDirectory=skylight-certificate-deploy
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=150s

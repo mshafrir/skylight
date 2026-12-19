@@ -2,7 +2,7 @@
 
 <img src="docs/skylight-bridge-icon.png" alt="Skylight Bridge app icon" width="96" height="96">
 
-A Kotlin Android TV app with a Jetpack Compose and TV Material 3 interface that accepts authenticated local HTTP requests and sends them to two
+A Kotlin Android TV app with a Jetpack Compose and TV Material 3 interface that accepts authenticated local HTTP or HTTPS requests and sends them to two
 Seeed XIAO MG24 boards running the Velux firmware. LEFT and RIGHT are bound to the USB
 serial numbers reported by the boards. The app exchanges commands with the existing
 firmware over USB at 115200 8N1.
@@ -37,7 +37,9 @@ image on the board, and the RAIL version identifies the radio library.
 ## Home Assistant connection
 
 Use the displayed address from Home Assistant or a computer on the same LAN. The bridge
-uses plain HTTP with a bearer token. Keep the endpoint on your trusted LAN.
+starts with HTTP on port 8787. It can serve [HTTPS directly on the TV](#https-on-the-tv)
+on port 8788 after you install a certificate. Both listeners require the bearer token.
+Keep the endpoint on your LAN and avoid forwarding either port to the internet.
 
 Start by reading status.
 
@@ -128,15 +130,73 @@ adb shell am stopservice -n local.skylight.bridge/.BridgeService
 # Forget one assignment after stopping the bridge.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command unassign --es side right
+
+# Allow one source address. Replace the example with the IP the TV sees for Home Assistant.
+adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
+  -a local.skylight.bridge.MANAGE --es command restrict_client --es address 192.0.2.10
+
+# Clear the IP restriction while keeping bearer authentication.
+adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
+  -a local.skylight.bridge.MANAGE --es command restrict_client --es address any
 ```
 
 The broadcast prints JSON in `data` with result code 0 for success or 1 for an invalid
 request. To read the existing Home Assistant access token, use `--es command token`
 with the same broadcast. Only that explicit command includes the credential in its output.
+To rotate it, use **Access token → Rotate token** on the TV or use
+`--es command rotate_token`. New requests reject the old token immediately. Update
+`velux_bravia_authorization` in Home Assistant and restart Home Assistant to load it.
+
+The IP restriction takes effect immediately and is off by default. Use a stable source IP
+for Home Assistant, and check the bridge health sensor after applying it. If Home Assistant
+connects through a proxy or NAT, the TV checks the socket peer's address.
+
 Use `status` after starting to confirm that the foreground service actually started.
 Android can still require a system USB permission prompt for a board. Its USB serial
 number may remain hidden until you accept that prompt. USB management commands do not
 send skylight movement commands.
+
+## HTTPS on the TV
+
+Obtain a server certificate for a dedicated DNS name that resolves to the TV and that
+your client trusts. A publicly trusted certificate obtained with an ACME DNS challenge
+works with Home Assistant's existing REST configuration. Keep certificate verification
+enabled. A private CA works for clients configured to trust that CA.
+
+Create a PKCS#12 bundle with the full chain and private key, then send it to the TV
+over authorized ADB. The bundle uses an empty password for import, so create it in a
+private directory. Android stores the installed identity in app-private storage.
+
+```sh
+umask 077
+openssl pkcs12 -export -inkey privkey.pem -in fullchain.pem -out identity.p12 -passout pass:
+adb shell -T content write --uri content://local.skylight.bridge.tls/identity < identity.p12
+adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
+  -a local.skylight.bridge.MANAGE --es command install_tls
+```
+
+If the TV rejects the bundle, regenerate it with
+`-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1` for older Android PKCS#12
+readers. These options affect the local import file only.
+
+After the broadcast succeeds, remove the temporary bundle and stop and start the bridge.
+Check `https://YOUR_TV_HOSTNAME:8788/health` with the same bearer token. Point Home
+Assistant's sensor and command URLs to HTTPS and check that the sensors update before
+disabling HTTP:
+
+```sh
+adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
+  -a local.skylight.bridge.MANAGE --es command http --ez enabled false
+```
+
+The setting takes effect after another stop and start. Use `--ez enabled true` and
+restart the bridge to re-enable HTTP. Repeat the identity import and bridge restart
+when the certificate renews.
+
+The [Caddy certificate setup and deployment timer](deploy/caddy/) can automate that import using a
+dedicated ADB key. It verifies the new certificate, restarts only the bridge when
+the certificate changes, and keeps a private copy of the last verified identity
+for rollback.
 
 ## Home Assistant YAML
 
@@ -145,7 +205,19 @@ the bridge health sensor, REST position sensor, motion command, and template cov
 into the corresponding sections in `configuration.yaml`. Store the bridge token
 as `velux_bravia_authorization: "Bearer YOUR_TOKEN"` in `secrets.yaml`.
 
-Replace `bravia.example.invalid` in both URLs with the TV's LAN address or a
-hostname that Home Assistant can resolve. The LEFT position sensor has reported 0%
-from the bridge. The template cover loaded but still showed `unknown` during
-the last check.
+Replace `bravia.example.invalid` in the health, position, and motion URLs with the TV's
+LAN hostname. If you configured HTTPS, use the certificate's DNS name and port 8788.
+For a second skylight, duplicate the position sensor, motion command, and cover with
+distinct entity and unique IDs. Use `/right/` for all of its requests.
+
+### Alerts
+
+1. In Home Assistant, add the **Certificate Expiry** integration for the TV's HTTPS
+   hostname and port 8788. Use the entity it creates to monitor the certificate the TV
+   serves.
+2. Append [the alert automations](homeassistant/skylight_alerts.yaml) to your existing
+   automations file. Replace the example certificate sensor and notification action
+   with your own entity and Companion App service.
+3. Check the Home Assistant configuration and reload automations. The expiry reminder
+   runs at 9 a.m. local time during the final 14 days. The health alert fires after a
+   degraded or unavailable bridge persists for five minutes.

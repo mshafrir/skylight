@@ -17,7 +17,8 @@ internal data class UsbInventory(
 ) {
     fun rows(assignedSerial: (Side) -> String?): List<BoardRowState> = Side.entries.map { side ->
         val serial = assignedSerial(side)
-        BoardRowState(side, serial, serial != null && authorizedSerials.count { it == serial } == 1)
+        val connected = authorizedSerials.singleOrNull { it == serial } != null
+        BoardRowState(side, serial, connected)
     }
 }
 
