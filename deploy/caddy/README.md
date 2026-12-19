@@ -50,3 +50,38 @@ Limit the TV's ADB port to the deployment host on the LAN. If ADB is disabled, t
 bridge still serves its current certificate over HTTPS. Turn ADB back on before
 deployment is due. The [Home Assistant alerts](../../homeassistant/skylight_alerts.yaml)
 can warn if the certificate actually served by the TV is nearing expiry.
+
+## Verify and recover
+
+Run these checks on the certificate host after installing the service and timer.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl start skylight-certificate-deploy.service
+sudo systemctl enable --now skylight-certificate-deploy.timer
+systemctl list-timers skylight-certificate-deploy.timer
+sudo journalctl -u caddy-skylight-certificate.service -u skylight-certificate-deploy.service -n 30 --no-pager
+```
+
+The timer checks hourly with up to three minutes of jitter. A run that finds the
+current certificate on the TV logs `Bravia already serves the current certificate.`
+A successful installation logs `Installed and verified the renewed Bravia certificate.`
+
+From a client on the same network as Home Assistant, verify the TV's certificate
+over HTTPS without sending a bearer token.
+
+```sh
+curl --silent --show-error --max-time 8 --output /dev/null \
+  --write-out '%{http_code}\n' https://skylight-bridge.example.invalid:8788/health
+```
+
+Expect `401`. That confirms the client verified the certificate and reached the
+authenticated listener. Check Home Assistant's bridge health sensor for the
+authenticated result. The **Certificate Expiry** integration monitors the TV's
+served certificate, which can lag behind the certificate stored by Caddy.
+
+If the deploy log reports ADB is unavailable, check that ADB is enabled on the TV
+and its network rule permits the deployment host. If it reports approval is
+pending, approve the dedicated key on the TV. Then start the deployment service
+again with the command above. The previous verified identity is retained for
+rollback if the new one fails verification after restart.

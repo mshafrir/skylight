@@ -2,11 +2,17 @@
 
 ## Signal path
 
-Home Assistant sends authenticated HTTP requests to Skylight Bridge on an Android
-TV. The TV talks to the XIAO over USB. The XIAO communicates with the nearby skylight
-over 2.4 GHz io-homecontrol. This setup was tested on a Sony BRAVIA 4K VH21 (Android
-12) with the XIAO connected to a USB-A port. Place the TV and board within radio
-range of the skylight.
+Home Assistant sends authenticated HTTPS requests directly to Skylight Bridge on
+an Android TV. Each assigned XIAO connects to the TV over USB and controls its
+nearby skylight over 2.4 GHz io-homecontrol. The two-board setup was tested on a
+Sony BRAVIA 4K VH21 running Android 12 with the XIAOs connected to its USB-A ports.
+Place the TV and boards within radio range of the skylights.
+
+In the HTTPS deployment, local DNS points the certificate hostname to the TV.
+Caddy can issue and renew that certificate through a DNS challenge from a separate
+Proxmox container. Home Assistant reaches the TV directly. The deployment timer
+uses ADB only when a certificate needs installing. A computer used to set up the
+bridge can be shut down during normal operation.
 
 Each skylight has its own VELUX KLI 311 wall switch. These are the US 2.4 GHz models
 (FCC ID XSG831641). The LEFT wall switch still worked after the bridge was tested.
@@ -23,11 +29,11 @@ The installed controller firmware exposes a USB CDC ACM serial interface as
 and asserts DTR. It requests status with `velux skylight status` and reads the JSON
 response. Each controller uses its **skylight** slot. The blind slot is unused.
 
-| Board | State at handoff |
+| Board | Assignment in the tested setup |
 | --- | --- |
-| LEFT | Flashed, paired to LEFT, authorized and assigned on the TV |
-| RIGHT | Flashed, unpaired and unassigned |
-| Spare | Untouched |
+| LEFT | Authorized for USB on the TV and assigned to LEFT |
+| RIGHT | Authorized for USB on the TV and assigned to RIGHT |
+| Spare | Unassigned |
 
 Both controllers share the same USB vendor and product IDs. The app binds LEFT and
 RIGHT by **USB serial number**, so moving a board to another USB port cannot swap its
@@ -46,26 +52,45 @@ adb -s bravia.example.invalid:5555 shell am broadcast \
   -a local.skylight.bridge.MANAGE --es command status
 ```
 
-With the bridge running on the TV, expect `running: true`, port `8787`, and LEFT
-`connected: true` with its assigned board's USB serial. Enable **Start on boot** to
-restart the listener after a TV reboot when the board is connected and USB access is
-available. You can also start the service from the app or with the
-[ADB start command](../README.md#manage-with-adb).
-A paired LEFT controller should return HTTP 200 and `paired: true` from the
-authenticated `GET /left/status` endpoint. Status checks send no movement commands.
+With the bridge running, expect `running: true` and `connected: true` for each
+assigned slot. An HTTPS-only configuration reports `https_port: 8788` and
+`http_enabled: false`. The general `port` field identifies the optional HTTP
+listener, even when that listener is disabled.
+
+Enable **Start on boot** to restart the listener after a TV reboot when a board
+is connected and USB access is available. You can also start the service from the
+app or with the [ADB start command](../README.md#manage-with-adb).
+
+Check `GET /health` with the bearer token for listener and board availability.
+An authenticated `GET /left/status` or `GET /right/status` should return HTTP
+200 and `paired: true` for the corresponding controller. These checks send no
+movement commands.
 
 ## Home Assistant handoff
 
-In the [LEFT configuration](../homeassistant/velux_left_bravia.yaml), replace
-`bravia.example.invalid` with the TV's LAN address or a hostname Home Assistant
-can resolve. Keep the bridge bearer token in Home Assistant's `secrets.yaml`.
+Use the [Home Assistant YAML example](../homeassistant/velux_left_bravia.yaml) and
+[setup instructions](../README.md#home-assistant-yaml) to configure the health
+sensor, position sensors, and covers. Keep the bridge bearer token in Home
+Assistant's `secrets.yaml`. With HTTPS enabled, every resource and command URL uses
+the same certificate hostname and port. The LEFT and RIGHT requests use separate
+paths.
 
-After the Home Assistant restart, `sensor.velux_left_skylight_position` reported
-`0%`, while `cover.velux_left_skylight` remained `unknown` after a sensor refresh
-and template reload. Physical LEFT open, stop, and close were verified through the
-Bravia before Home Assistant was configured. Movement from the Home Assistant cover
-and position updates after wall-switch use are still unverified.
+In the tested HTTPS deployment, Home Assistant resolved the certificate hostname
+to the TV, verified the certificate, and received HTTP 200 from health and both
+status endpoints. After HTTP was disabled, the health sensor reported `healthy`
+and both position sensors still refreshed. These checks verify connectivity and
+the positions reported by the boards.
 
-The sensor polls every 300 seconds. The reported position is the last target sent
-or heard by the board. There is no live motor position telemetry. Keep unattended
-opening out of Home Assistant automations because of rain.
+Position sensors poll every 300 seconds. They report the last target sent or heard
+by each board. Confirm actual travel at the skylight during setup, and keep
+unattended opening out of Home Assistant automations because of rain.
+
+### Troubleshoot a failed update
+
+| Symptom | Check |
+| --- | --- |
+| Home Assistant reports `unavailable` | Confirm the TV is reachable. Check the certificate hostname from Home Assistant's network and confirm it resolves to the TV. Check the served certificate and the bridge listener. |
+| The HTTPS health request returns `401` with a configured token | Check the bearer token and Home Assistant secret. If the token was rotated, update the secret and restart Home Assistant. |
+| Health reports `degraded` or a status request returns `503` | Check the slot in the TV app, reseat the USB data cable, and approve Android's USB prompt if shown. |
+| Both slots report connected but a skylight does not move | Confirm the intended board is assigned to that slot and the TV is within radio range. A healthy bridge confirms USB access. |
+| Caddy has a new certificate but Home Assistant still sees the old one | Check the [certificate deployment timer and ADB authorization](../deploy/caddy/README.md#verify-and-recover). |

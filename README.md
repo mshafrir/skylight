@@ -221,3 +221,8 @@ distinct entity and unique IDs. Use `/right/` for all of its requests.
 3. Check the Home Assistant configuration and reload automations. The expiry reminder
    runs at 9 a.m. local time during the final 14 days. The health alert fires after a
    degraded or unavailable bridge persists for five minutes.
+
+To verify phone delivery, open **Developer Tools → Actions** in Home Assistant and run
+the same `notify.mobile_app_…` action with a test title and message. Confirm it arrives
+on the intended phone. Check that the Certificate Expiry sensor shows the TV's current
+expiry and the bridge health sensor reports `healthy`.
