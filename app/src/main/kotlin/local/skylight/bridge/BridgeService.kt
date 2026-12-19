@@ -9,27 +9,40 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import org.json.JSONObject
 import java.io.IOException
 
 class BridgeService : Service() {
     private var server: BridgeHttp? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var events: BridgeLog
 
-    // The bridge is explicitly started and stopped by the user.
+    override fun onCreate() {
+        super.onCreate()
+        events = BridgeLog(this)
+    }
+
     @SuppressLint("WakelockTimeout")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (server != null) return START_NOT_STICKY
         if (intent?.action != ACTION_START) {
             error = "Unknown bridge service action."
+            events.record("Startup skipped: unknown service action.")
             stopSelf(startId)
             return START_NOT_STICKY
         }
         error = null
         val config = BridgeConfig(this)
         val boards = XiaoBoards(this, config)
-        if (Side.entries.none { boards.find(it) != null }) {
+        val connected = connections(boards)
+        if (connected.values.none { it }) {
             error = "Connect and authorize a board before starting."
+            events.record("Startup skipped: no assigned XIAO with USB access.")
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -41,19 +54,65 @@ class BridgeService : Service() {
             } else {
                 startForeground(NOTIFICATION, notification)
             }
-            server = BridgeHttp(BridgeConfig.PORT, config.token(), boards::send)
+            val startedAt = SystemClock.elapsedRealtime()
+            server = BridgeHttp(BridgeConfig.PORT, config.token(), { health(config, boards, startedAt) }) { side, command ->
+                try {
+                    boards.send(side, command)
+                } catch (failure: BridgeHttp.Failure) {
+                    events.record("${side.label} ${command.substringBefore(' ')} failed: ${failure.code}.", usbError = true)
+                    throw failure
+                }
+            }
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SkylightBridge:server")
                 .also { it.acquire() }
             running = true
+            events.record("Bridge started.")
+            watchUsb(boards, connected)
         } catch (_: IOException) {
             error = "Port ${BridgeConfig.PORT} is unavailable."
+            events.record("Startup failed: port ${BridgeConfig.PORT} is unavailable.")
             stopSelf(startId)
         } catch (_: RuntimeException) {
             error = "Android could not start the bridge. Reconnect the USB board and try again."
+            events.record("Startup failed: Android could not start the bridge.")
             stopSelf(startId)
         }
         return START_NOT_STICKY
+    }
+
+    private fun connections(boards: XiaoBoards) = Side.entries.associateWith { boards.find(it) != null }
+
+    private fun watchUsb(boards: XiaoBoards, previous: Map<Side, Boolean>) {
+        handler.postDelayed({
+            val connected = connections(boards)
+            for ((side, online) in connected) {
+                if (previous[side] != online) {
+                    events.record(
+                        if (online) "${side.label} USB connected." else "${side.label} USB unavailable.",
+                        usbError = !online
+                    )
+                }
+            }
+            watchUsb(boards, connected)
+        }, 5_000L)
+    }
+
+    private fun health(config: BridgeConfig, boards: XiaoBoards, startedAt: Long): String {
+        val connected = connections(boards)
+        val assigned = Side.entries.filter { config.serial(it) != null }
+        val slots = JSONObject()
+        for (side in Side.entries) {
+            slots.put(side.route, JSONObject()
+                .put("assigned", side in assigned)
+                .put("connected", connected.getValue(side)))
+        }
+        return JSONObject()
+            .put("healthy", assigned.isNotEmpty() && assigned.all { connected.getValue(it) })
+            .put("uptime_seconds", (SystemClock.elapsedRealtime() - startedAt) / 1000)
+            .put("slots", slots)
+            .put("last_usb_error", events.lastUsbError() ?: JSONObject.NULL)
+            .toString()
     }
 
     private fun notification(): Notification {
@@ -74,12 +133,15 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        val wasRunning = running
         running = false
         server?.close()
         server = null
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        if (wasRunning) events.record("Bridge stopped.")
         super.onDestroy()
     }
 

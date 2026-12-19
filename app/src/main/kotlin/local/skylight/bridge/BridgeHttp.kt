@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 internal class BridgeHttp(
     port: Int,
     token: String,
+    private val health: () -> String,
     private val send: (Side, String) -> String
 ) : Closeable {
     class Failure(val status: Int, val code: String) : Exception()
@@ -77,6 +78,11 @@ internal class BridgeHttp(
                 }?.substringAfter(':')?.trim().orEmpty()
                 if (!MessageDigest.isEqual(authorization, credential.toByteArray(Charsets.US_ASCII))) {
                     reply(socket, 401, "unauthorized")
+                    return
+                }
+                if (request[1] == "/health") {
+                    if (request[0] == "GET") respond(socket, 200, health())
+                    else reply(socket, 405, "method_not_allowed")
                     return
                 }
                 val route = ROUTE.matchEntire(request[1])

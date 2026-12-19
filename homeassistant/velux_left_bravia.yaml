@@ -1,4 +1,20 @@
 rest:
+  - resource: "http://bravia.example.invalid:8787/health"
+    headers:
+      Authorization: !secret velux_bravia_authorization
+    scan_interval: 30
+    timeout: 5
+    sensor:
+      - name: "Skylight Bridge Health"
+        unique_id: skylight_bridge_health
+        value_template: >-
+          {{ ('healthy' if value_json.healthy else 'degraded')
+             if value_json is defined and value_json.healthy is defined else none }}
+        json_attributes:
+          - uptime_seconds
+          - slots
+          - last_usb_error
+
   - resource: "http://bravia.example.invalid:8787/left/status"
     headers:
       Authorization: !secret velux_bravia_authorization

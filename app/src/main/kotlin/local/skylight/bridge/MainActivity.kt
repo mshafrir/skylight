@@ -25,6 +25,7 @@ import java.net.Inet4Address
 class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var config: BridgeConfig
+    private lateinit var events: BridgeLog
     private lateinit var boards: XiaoBoards
     private var pendingSide: Side? = null
     private var pendingDeviceId: Int? = null
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
                 bind(side, device)
             } else {
                 message = "USB access was declined."
+                events.record("${side.label} USB access was declined.", usbError = true)
                 refresh()
             }
         }
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = BridgeConfig(this)
+        events = BridgeLog(this)
         boards = XiaoBoards(this, config)
         pendingSide = Side.entries.firstOrNull { it.route == savedInstanceState?.getString("usb_side") }
         pendingDeviceId = pendingSide?.let { savedInstanceState?.getInt("usb_id") }
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     state = ui,
                     onManage = ::choose,
                     onToken = { dialog = BridgeDialog.Token(config.token()) },
+                    onEvents = { dialog = BridgeDialog.Events(events.recent()) },
                     onToggle = ::toggleBridge,
                     onToggleBoot = {
                         config.startOnBoot = !config.startOnBoot
@@ -220,6 +224,7 @@ class MainActivity : ComponentActivity() {
             stopService(intent)
         } else if (ui.boards.none { it.connected }) {
             message = "Assign and authorize a board first."
+            events.record("Startup skipped: no assigned XIAO with USB access.")
         } else {
             try {
                 starting = true

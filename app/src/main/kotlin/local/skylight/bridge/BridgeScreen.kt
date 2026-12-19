@@ -23,7 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +58,8 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val Background = Color(0xFF101916)
 private val SurfaceGreen = Color(0xFF192821)
@@ -107,6 +112,7 @@ internal sealed interface BridgeDialog {
     data class Option(val label: String, val select: () -> Unit)
     data class Choose(val side: Side, val options: List<Option>) : BridgeDialog
     data class Token(val value: String) : BridgeDialog
+    data class Events(val entries: List<BridgeLog.Event>) : BridgeDialog
 }
 
 @Composable
@@ -119,6 +125,7 @@ internal fun BridgeScreen(
     state: BridgeUiState,
     onManage: (Side) -> Unit,
     onToken: () -> Unit,
+    onEvents: () -> Unit,
     onToggle: () -> Unit,
     onToggleBoot: () -> Unit
 ) {
@@ -127,6 +134,7 @@ internal fun BridgeScreen(
     val start = remember { FocusRequester() }
     val token = remember { FocusRequester() }
     val boot = remember { FocusRequester() }
+    val events = remember { FocusRequester() }
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(
@@ -178,7 +186,7 @@ internal fun BridgeScreen(
                 }
             }
 
-            val tokenFocus = Modifier.focusRequester(token).focusProperties { right = start; up = second; down = boot }
+            val tokenFocus = Modifier.focusRequester(token).focusProperties { right = start; up = second; down = events }
             val startFocus = Modifier.focusRequester(start).focusProperties { left = token; up = second; down = boot }
             if (compact) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -197,12 +205,16 @@ internal fun BridgeScreen(
                 state.boards.any { it.connected } -> "Start the bridge to accept commands from Home Assistant."
                 else -> "Connect one XIAO at a time to assign LEFT and RIGHT."
             }
-            val bootFocus = Modifier.focusRequester(boot).focusProperties { up = start }
+            val bootFocus = Modifier.focusRequester(boot).focusProperties { up = start; left = events }
+            val eventFocus = Modifier.focusRequester(events).focusProperties { up = token; right = boot }
             val bootLabel = if (state.startOnBoot) "Start on boot · On" else "Start on boot · Off"
             if (compact) {
                 Text(note, style = MaterialTheme.typography.bodyMedium,
                     color = if (state.warning == null) Muted else Amber)
-                BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BridgeButton("Recent events", eventFocus, onClick = onEvents)
+                    BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
+                }
             } else {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -211,6 +223,7 @@ internal fun BridgeScreen(
                 ) {
                     Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = if (state.warning == null) Muted else Amber)
+                    BridgeButton("Recent events", eventFocus, onClick = onEvents)
                     BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
                 }
             }
@@ -355,12 +368,37 @@ internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (S
                             style = MaterialTheme.typography.titleMedium, color = Lime)
                         BridgeButton("Copy", onClick = { onCopy(dialog.value) })
                     }
+                    is BridgeDialog.Events -> RecentEvents(dialog.entries)
                 }
                 Spacer(Modifier.height(1.dp))
                 BridgeButton("Done", onClick = onDismiss)
             }
             LaunchedEffect(Unit) { focus.moveFocus(FocusDirection.Enter) }
         }
+    }
+}
+
+@Composable
+private fun RecentEvents(entries: List<BridgeLog.Event>) {
+    val pages = remember(entries) { entries.chunked(4) }
+    val timeFormat = remember {
+        DateTimeFormatter.ofPattern("MMM d, HH:mm:ss").withZone(ZoneId.systemDefault())
+    }
+    var page by remember(entries) { mutableIntStateOf(0) }
+    Text("Recent events", style = MaterialTheme.typography.headlineSmall, color = Ink)
+    if (pages.isEmpty()) {
+        Text("No events recorded yet.", style = MaterialTheme.typography.bodyMedium, color = Muted)
+        return
+    }
+    for (entry in pages[page]) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(timeFormat.format(entry.time), style = MaterialTheme.typography.labelMedium, color = Muted)
+            Text(entry.message, style = MaterialTheme.typography.bodyMedium, color = Ink)
+        }
+    }
+    if (pages.size > 1) {
+        val label = if (page == pages.lastIndex) "Newest events" else "Older events"
+        BridgeButton("$label · ${page + 1}/${pages.size}") { page = (page + 1) % pages.size }
     }
 }
 
@@ -373,7 +411,7 @@ private fun SkylightBridgePreview() {
                 boards = listOf(BoardRowState(Side.LEFT, "DEMO-LEFT", connected = true), BoardRowState(Side.RIGHT)),
                 address = "http://bravia.example.invalid:8787"
             ),
-            onManage = {}, onToken = {}, onToggle = {}, onToggleBoot = {}
+            onManage = {}, onToken = {}, onEvents = {}, onToggle = {}, onToggleBoot = {}
         )
     }
 }

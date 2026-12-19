@@ -46,6 +46,7 @@ Home Assistant command and pin each cover to its path.
 
 | Method | Path | Function |
 | --- | --- | --- |
+| GET | `/health` | Report uptime, assigned USB slot readiness, and the last USB error |
 | GET | `/{left,right}/status` | Report paired state and last target position |
 | POST | `/{left,right}/open` | Open |
 | POST | `/{left,right}/stop` | Stop |
@@ -56,6 +57,16 @@ A successful motion response confirms that the board processed the request. Conf
 travel at the skylight during setup. Position is the last target the board sent or heard.
 Missing boards return HTTP 503. USB and serial failures return HTTP 502 or 504.
 Responses include the event, action, position, and paired state.
+
+The health endpoint uses the same bearer token and checks USB access without sending
+a serial or radio command. It returns `healthy: false` if an assigned board is
+unavailable. The Home Assistant health sensor polls every 30 seconds and becomes
+unavailable if the bridge cannot be reached. Healthy USB connectivity does not
+confirm that the motor can receive radio commands.
+
+Open **Recent events** on the TV to see up to 60 boot, service, USB availability,
+and command error events. The log survives app restarts and contains no access
+tokens or board serial numbers.
 
 ## Build and test
 
@@ -118,7 +129,7 @@ send skylight movement commands.
 ## Home Assistant YAML
 
 See [the LEFT skylight configuration](homeassistant/velux_left_bravia.yaml) for
-the REST position sensor, motion command, and template cover. Merge these entries
+the bridge health sensor, REST position sensor, motion command, and template cover. Merge these entries
 into the corresponding sections in `configuration.yaml`. Store the bridge token
 as `velux_bravia_authorization: "Bearer YOUR_TOKEN"` in `secrets.yaml`.
 

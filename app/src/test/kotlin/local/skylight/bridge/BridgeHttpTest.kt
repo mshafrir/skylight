@@ -13,7 +13,7 @@ class BridgeHttpTest {
     @Test
     fun routesAuthorizedCommandsAndPreservesDeviceErrors() {
         val calls = CopyOnWriteArrayList<Pair<Side, String>>()
-        BridgeHttp(0, "test-token") { side, command ->
+        BridgeHttp(0, "test-token", health = { """{"healthy":true}""" }) { side, command ->
             calls.add(side to command)
             if (side == Side.RIGHT && command == "status") {
                 throw BridgeHttp.Failure(503, "board_unavailable")
@@ -29,6 +29,11 @@ class BridgeHttpTest {
             }
 
             assertEquals(401, request("/left/status", "GET", authorized = false).statusCode())
+            assertEquals(401, request("/health", "GET", authorized = false).statusCode())
+            assertEquals(405, request("/health", "POST").statusCode())
+            val health = request("/health", "GET")
+            assertEquals(200, health.statusCode())
+            assertEquals("""{"healthy":true}""", health.body())
             assertEquals(405, request("/left/open", "GET").statusCode())
             assertEquals(404, request("/right/position/101", "POST").statusCode())
             assertEquals(404, request("/left/pair", "POST").statusCode())
