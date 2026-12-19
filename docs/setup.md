@@ -46,9 +46,11 @@ adb -s bravia.example.invalid:5555 shell am broadcast \
   -a local.skylight.bridge.MANAGE --es command status
 ```
 
-With version 0.3.0 running on the TV, expect `running: true`, port `8787`, and LEFT
-`connected: true` with its assigned board's USB serial. After a TV reboot or app force-stop, start
-the service from the app or with the [ADB start command](../README.md#manage-with-adb).
+With the bridge running on the TV, expect `running: true`, port `8787`, and LEFT
+`connected: true` with its assigned board's USB serial. Enable **Start on boot** to
+restart the listener after a TV reboot when the board is connected and USB access is
+available. You can also start the service from the app or with the
+[ADB start command](../README.md#manage-with-adb).
 A paired LEFT controller should return HTTP 200 and `paired: true` from the
 authenticated `GET /left/status` endpoint. Status checks send no movement commands.
 

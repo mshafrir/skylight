@@ -75,7 +75,11 @@ class MainActivity : ComponentActivity() {
                     state = ui,
                     onManage = ::choose,
                     onToken = { dialog = BridgeDialog.Token(config.token()) },
-                    onToggle = ::toggleBridge
+                    onToggle = ::toggleBridge,
+                    onToggleBoot = {
+                        config.startOnBoot = !config.startOnBoot
+                        refresh()
+                    }
                 )
                 dialog?.let {
                     BridgePopup(it, onDismiss = { dialog = null }, onCopy = ::copyToken)
@@ -127,6 +131,7 @@ class MainActivity : ComponentActivity() {
             address = networkAddress()?.let { "http://$it:${BridgeConfig.PORT}" },
             running = BridgeService.running,
             starting = starting,
+            startOnBoot = config.startOnBoot,
             warning = BridgeService.error ?: message
         )
     }

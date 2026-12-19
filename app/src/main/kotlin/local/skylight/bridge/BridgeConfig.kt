@@ -14,6 +14,12 @@ internal enum class Side(val route: String, val label: String) {
 internal class BridgeConfig(context: Context) {
     private val preferences = context.getSharedPreferences("bridge", Context.MODE_PRIVATE)
 
+    var startOnBoot: Boolean
+        get() = preferences.getBoolean("start_on_boot", false)
+        set(enabled) {
+            preferences.edit().putBoolean("start_on_boot", enabled).apply()
+        }
+
     fun token(): String = synchronized(tokenLock) {
         preferences.getString("token", null) ?: ByteArray(18).let { bytes ->
             SecureRandom().nextBytes(bytes)

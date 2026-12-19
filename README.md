@@ -22,10 +22,12 @@ assignments, signal path, and Home Assistant handoff.
 4. Select **Start bridge**. Note the bridge address and use **Access token** to view the
    credential. Keep the token private.
 
-The bridge uses a foreground service and starts when you select **Start bridge**. After
-rebooting the TV or force-stopping the app, start it from the app or over ADB. Android
-may ask for USB access again after a board is unplugged. The TV's standby policy determines
-whether USB and Wi-Fi stay available with the screen off.
+The bridge uses a foreground service. Turn on **Start on boot** if you want the bridge
+to start after a TV reboot. It starts only if Android can see at least one assigned
+board and has already granted the app USB access. If the board needs permission again,
+open the app to authorize it and select **Start bridge**. Boot startup only starts the
+listener. The TV's standby policy determines whether USB and Wi-Fi stay
+available with the screen off.
 
 ## Home Assistant connection
 
@@ -79,6 +81,10 @@ TV with `adb -s <device>` when more than one device is connected.
 # List bridge state, saved assignments, and attached XIAO device IDs.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command status
+
+# Enable startup after a reboot. Set enabled to false to turn it off.
+adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
+  -a local.skylight.bridge.MANAGE --es command boot --ez enabled true
 
 # Save two assignments together. Either side may be omitted to keep its current assignment.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \

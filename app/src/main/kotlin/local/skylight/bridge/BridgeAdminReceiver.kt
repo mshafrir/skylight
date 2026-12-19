@@ -17,6 +17,13 @@ class BridgeAdminReceiver : BroadcastReceiver() {
         try {
             val result = when (intent.getStringExtra("command")) {
                 "status" -> status(config, boards)
+                "boot" -> {
+                    @Suppress("DEPRECATION")
+                    val enabled = intent.extras?.get("enabled") as? Boolean
+                    requireNotNull(enabled) { "Provide --ez enabled true or --ez enabled false." }
+                    config.startOnBoot = enabled
+                    status(config, boards)
+                }
                 "configure" -> {
                     checkStopped()
                     val changes = Side.entries.mapNotNull { side ->
@@ -40,7 +47,7 @@ class BridgeAdminReceiver : BroadcastReceiver() {
                 }
                 "authorize" -> authorize(context, intent, boards)
                 "token" -> JSONObject().put("token", config.token())
-                else -> throw IllegalArgumentException("Choose status, configure, unassign, authorize, or token.")
+                else -> throw IllegalArgumentException("Choose status, boot, configure, unassign, authorize, or token.")
             }
             if (isOrderedBroadcast) setResult(0, result.toString(), null)
         } catch (failure: IllegalArgumentException) {
@@ -72,6 +79,7 @@ class BridgeAdminReceiver : BroadcastReceiver() {
         }
         return JSONObject()
             .put("running", BridgeService.running)
+            .put("start_on_boot", config.startOnBoot)
             .put("port", BridgeConfig.PORT)
             .put("slots", slots)
             .put("usb", devices)

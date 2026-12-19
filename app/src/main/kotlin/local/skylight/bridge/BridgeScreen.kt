@@ -99,6 +99,7 @@ internal data class BridgeUiState(
     val address: String? = null,
     val running: Boolean = false,
     val starting: Boolean = false,
+    val startOnBoot: Boolean = false,
     val warning: String? = null
 )
 
@@ -118,12 +119,14 @@ internal fun BridgeScreen(
     state: BridgeUiState,
     onManage: (Side) -> Unit,
     onToken: () -> Unit,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    onToggleBoot: () -> Unit
 ) {
     val first = remember { FocusRequester() }
     val second = remember { FocusRequester() }
     val start = remember { FocusRequester() }
     val token = remember { FocusRequester() }
+    val boot = remember { FocusRequester() }
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(
@@ -175,8 +178,8 @@ internal fun BridgeScreen(
                 }
             }
 
-            val tokenFocus = Modifier.focusRequester(token).focusProperties { right = start; up = second }
-            val startFocus = Modifier.focusRequester(start).focusProperties { left = token; up = second }
+            val tokenFocus = Modifier.focusRequester(token).focusProperties { right = start; up = second; down = boot }
+            val startFocus = Modifier.focusRequester(start).focusProperties { left = token; up = second; down = boot }
             if (compact) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     BridgeAddress(state.address)
@@ -194,8 +197,23 @@ internal fun BridgeScreen(
                 state.boards.any { it.connected } -> "Start the bridge to accept commands from Home Assistant."
                 else -> "Connect one XIAO at a time to assign LEFT and RIGHT."
             }
-            Text(note, style = MaterialTheme.typography.bodyMedium,
-                color = if (state.warning == null) Muted else Amber)
+            val bootFocus = Modifier.focusRequester(boot).focusProperties { up = start }
+            val bootLabel = if (state.startOnBoot) "Start on boot · On" else "Start on boot · Off"
+            if (compact) {
+                Text(note, style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.warning == null) Muted else Amber)
+                BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.warning == null) Muted else Amber)
+                    BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
+                }
+            }
         }
     }
 
@@ -355,7 +373,7 @@ private fun SkylightBridgePreview() {
                 boards = listOf(BoardRowState(Side.LEFT, "DEMO-LEFT", connected = true), BoardRowState(Side.RIGHT)),
                 address = "http://bravia.example.invalid:8787"
             ),
-            onManage = {}, onToken = {}, onToggle = {}
+            onManage = {}, onToken = {}, onToggle = {}, onToggleBoot = {}
         )
     }
 }
