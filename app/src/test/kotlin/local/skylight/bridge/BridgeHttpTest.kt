@@ -1,46 +1,44 @@
 package local.skylight.bridge
 
+import java.net.Socket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BridgeHttpTest {
+    private val bridgeHealth = BridgeHealth(true, 42, mapOf("left" to SlotHealth(true, true)), null)
+    private val skylight = SkylightReply("velux_status", "skylight", "status", 37, true)
+    private val client = HttpClient.newBuilder()
+        .version(HttpClient.Version.HTTP_1_1)
+        .connectTimeout(Duration.ofSeconds(5))
+        .build()
+
     @Test
     fun routesAuthorizedCommandsAndPreservesDeviceErrors() {
         val calls = CopyOnWriteArrayList<Pair<Side, String>>()
-        val bridgeHealth = BridgeHealth(true, 42, mapOf("left" to SlotHealth(true, true)), null)
-        val skylight = SkylightReply("velux_status", "skylight", "status", 37, true)
         BridgeHttp(0, "test-token", health = { bridgeHealth }) { side, command ->
             calls.add(side to command)
-            if (side == Side.RIGHT && command == "status") {
-                throw BridgeHttp.Failure(503, "board_unavailable")
+            when (side to command) {
+                Side.RIGHT to "status" -> throw BridgeHttp.Failure(503, "board_unavailable")
+                Side.LEFT to "open" -> throw BridgeHttp.Failure(504, "board_response_timeout")
             }
             skylight
         }.use { server ->
-            val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
-            fun request(
-                path: String,
-                method: String,
-                authorized: Boolean = true
-            ): HttpResponse<String> {
-                val request = HttpRequest.newBuilder(
-                    URI.create("http://127.0.0.1:${server.port}$path")
-                )
-                    .method(method, HttpRequest.BodyPublishers.noBody())
-                if (authorized) request.header("Authorization", "Bearer test-token")
-                return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
-            }
-
-            assertEquals(401, request("/left/status", "GET", authorized = false).statusCode())
-            assertEquals(401, request("/health", "GET", authorized = false).statusCode())
-            assertEquals(405, request("/health", "POST").statusCode())
-            val health = request("/health", "GET")
+            val port = server.port
+            assertEquals(401, request(port, "/left/status", "GET", null).statusCode())
+            assertEquals(401, request(port, "/health", "GET", null).statusCode())
+            assertEquals(401, request(port, "/right/open", "POST", "Bearer wrong").statusCode())
+            assertEquals(405, request(port, "/health", "POST").statusCode())
+            val health = request(port, "/health", "GET")
             assertEquals(200, health.statusCode())
             val expectedHealth = """
                 {
@@ -54,31 +52,96 @@ class BridgeHttpTest {
                 Json.parseToJsonElement(expectedHealth),
                 Json.parseToJsonElement(health.body())
             )
-            assertEquals(405, request("/left/open", "GET").statusCode())
-            assertEquals(404, request("/right/position/101", "POST").statusCode())
-            assertEquals(404, request("/left/pair", "POST").statusCode())
+            assertEquals(405, request(port, "/left/open", "GET").statusCode())
+            assertEquals(404, request(port, "/right/position/101", "POST").statusCode())
+            assertEquals(404, request(port, "/left/pair", "POST").statusCode())
             assertTrue(calls.isEmpty())
 
-            val left = request("/left/status", "GET")
+            val left = request(port, "/left/status", "GET")
             assertEquals(200, left.statusCode())
             assertEquals(skylight, Json.decodeFromString<SkylightReply>(left.body()))
-            val right = request("/right/status", "GET")
+            val right = request(port, "/right/status", "GET")
             assertEquals(503, right.statusCode())
             assertEquals(
                 BridgeError("board_unavailable"),
                 Json.decodeFromString<BridgeError>(right.body())
             )
-            assertEquals(200, request("/right/position/100", "POST").statusCode())
-            assertEquals(200, request("/left/close", "POST").statusCode())
+            val timeout = request(port, "/left/open", "POST")
+            assertEquals(504, timeout.statusCode())
+            assertEquals(
+                BridgeError("board_response_timeout"),
+                Json.decodeFromString<BridgeError>(timeout.body())
+            )
+            assertEquals(200, request(port, "/right/position/100", "POST").statusCode())
+            assertEquals(200, request(port, "/left/position/0", "POST").statusCode())
+            assertEquals(200, request(port, "/left/stop", "POST").statusCode())
+            assertEquals(200, request(port, "/left/close", "POST").statusCode())
             assertEquals(
                 listOf(
                     Side.LEFT to "status",
                     Side.RIGHT to "status",
+                    Side.LEFT to "open",
                     Side.RIGHT to "pos 100",
+                    Side.LEFT to "pos 0",
+                    Side.LEFT to "stop",
                     Side.LEFT to "close"
                 ),
                 calls
             )
         }
+    }
+
+    @Test
+    fun keepsHealthResponsiveWhileABoardIsBusyAndInterruptsTheCommandOnClose() {
+        val commandStarted = CountDownLatch(1)
+        val commandInterrupted = CountDownLatch(1)
+        val boardReply = CountDownLatch(1)
+
+        BridgeHttp(0, "test-token", health = { bridgeHealth }) { _, _ ->
+            commandStarted.countDown()
+            try {
+                boardReply.await(15, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                commandInterrupted.countDown()
+            }
+            skylight
+        }.use { server ->
+            Socket("127.0.0.1", server.port).use { client ->
+                client.soTimeout = 5_000
+                client.getOutputStream().write(
+                    (
+                        "POST /left/open HTTP/1.1\r\n" +
+                            "Host: localhost\r\nAuthorization: Bearer test-token\r\n\r\n"
+                        )
+                        .toByteArray(Charsets.US_ASCII)
+                )
+                assertTrue(
+                    "The worker should reach the board",
+                    commandStarted.await(5, TimeUnit.SECONDS)
+                )
+                assertEquals(200, request(server.port, "/health", "GET").statusCode())
+
+                server.close()
+
+                assertTrue(
+                    "Closing the bridge should interrupt the board call",
+                    commandInterrupted.await(5, TimeUnit.SECONDS)
+                )
+                assertEquals(-1, client.getInputStream().read())
+            }
+        }
+    }
+
+    private fun request(
+        port: Int,
+        path: String,
+        method: String,
+        authorization: String? = "Bearer test-token"
+    ): HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
+            .timeout(Duration.ofSeconds(5))
+            .method(method, HttpRequest.BodyPublishers.noBody())
+        if (authorization != null) request.header("Authorization", authorization)
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
     }
 }

@@ -37,6 +37,33 @@ class BridgeProtocolTest {
     }
 
     @Test
+    fun acceptsOnlyAnAcknowledgementForTheRequestedSkylightAction() {
+        val line = """
+            {"event":"velux_state","device":"skylight","action":"pos","position":64,"paired":true}
+        """.trimIndent()
+        assertEquals(
+            SkylightReply("velux_state", "skylight", "pos", 64, true),
+            decodeSkylightReply(line, "pos")
+        )
+        assertNull(decodeSkylightReply(line, "stop"))
+        assertNull(decodeSkylightReply(line.replace("skylight", "blind"), "pos"))
+        assertNull(decodeSkylightReply(line.replace("velux_state", "velux_status"), "pos"))
+    }
+
+    @Test
+    fun ignoresInvalidPositionAndPairingValues() {
+        val line = """
+            {"event":"velux_status","device":"skylight","action":"status","position":0,"paired":true}
+        """.trimIndent()
+        for (value in listOf("null", "\"NaN\"", "\"Infinity\"")) {
+            assertNull(
+                decodeSkylightReply(line.replace("\"position\":0", "\"position\":$value"), "status")
+            )
+        }
+        assertNull(decodeSkylightReply(line.replace("true", "\"unknown\""), "status"))
+    }
+
+    @Test
     fun reportsBoardRejection() {
         val failure = assertThrows(BridgeHttp.Failure::class.java) {
             decodeSkylightReply("""{"event":"velux_error"}""", "status")
