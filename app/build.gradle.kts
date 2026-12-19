@@ -1,7 +1,7 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -50,15 +50,15 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.20.0")
-    implementation("androidx.activity:activity-compose:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
-    implementation("androidx.tv:tv-material:1.1.0")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.13.1")
-    debugImplementation("androidx.compose.ui:ui-tooling:1.13.1")
-    testImplementation("junit:junit:4.13.2")
-    implementation("com.github.mik3y:usb-serial-for-android:3.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.tv.material)
+    implementation(libs.compose.preview)
+    debugImplementation(libs.compose.tooling)
+    testImplementation(libs.junit)
+    implementation(libs.usb.serial)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
 }
