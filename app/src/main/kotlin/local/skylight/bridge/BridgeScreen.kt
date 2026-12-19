@@ -72,20 +72,62 @@ private val PanelShape = RoundedCornerShape(20.dp)
 
 @OptIn(ExperimentalTextApi::class)
 private val Manrope = FontFamily(
-    Font(R.font.manrope, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-    Font(R.font.manrope, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.manrope, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+    Font(
+        R.font.manrope,
+        FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        R.font.manrope,
+        FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        R.font.manrope,
+        FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
 )
 
 private val SkylightType = Typography(
-    headlineLarge = TextStyle(fontFamily = Manrope, fontSize = 37.sp, lineHeight = 45.sp,
-        fontWeight = FontWeight.SemiBold, letterSpacing = (-1.2).sp),
-    headlineSmall = TextStyle(fontFamily = Manrope, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontFamily = Manrope, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold),
-    titleSmall = TextStyle(fontFamily = Manrope, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
+    headlineLarge = TextStyle(
+        fontFamily = Manrope,
+        fontSize = 37.sp,
+        lineHeight = 45.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-1.2).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = Manrope,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    titleMedium = TextStyle(
+        fontFamily = Manrope,
+        fontSize = 20.sp,
+        lineHeight = 27.sp,
+        fontWeight = FontWeight.Bold
+    ),
+    titleSmall = TextStyle(
+        fontFamily = Manrope,
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
     bodyMedium = TextStyle(fontFamily = Manrope, fontSize = 15.sp, lineHeight = 21.sp),
-    labelLarge = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
-    labelMedium = TextStyle(fontFamily = Manrope, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    labelLarge = TextStyle(
+        fontFamily = Manrope,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Bold
+    ),
+    labelMedium = TextStyle(
+        fontFamily = Manrope,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold
+    )
 )
 
 private val SkylightColors = darkColorScheme(
@@ -97,7 +139,11 @@ private val SkylightColors = darkColorScheme(
     onSurface = Ink
 )
 
-internal data class BoardRowState(val side: Side, val serial: String? = null, val connected: Boolean = false)
+internal data class BoardRowState(
+    val side: Side,
+    val serial: String? = null,
+    val connected: Boolean = false
+)
 
 internal data class BridgeUiState(
     val boards: List<BoardRowState> = Side.entries.map { BoardRowState(it) },
@@ -174,26 +220,47 @@ internal fun BridgeScreen(
                 Column {
                     state.boards.forEachIndexed { index, board ->
                         if (index > 0) {
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Line))
+                            Box(
+                                Modifier.fillMaxWidth().padding(
+                                    horizontal = 20.dp
+                                ).height(1.dp).background(Line)
+                            )
                         }
                         val focus = if (board.side == Side.LEFT) {
                             Modifier.focusRequester(first).focusProperties { down = second }
                         } else {
-                            Modifier.focusRequester(second).focusProperties { up = first; down = start }
+                            Modifier.focusRequester(second).focusProperties {
+                                up = first
+                                down =
+                                    start
+                            }
                         }
                         BoardRow(board, compact) {
                             val label = if (board.serial == null) "Assign USB" else "Manage USB"
                             BridgeButton(
                                 label,
-                                focus.width(124.dp).semantics { contentDescription = board.side.label }
+                                focus.width(124.dp).semantics {
+                                    contentDescription =
+                                        board.side.label
+                                }
                             ) { onManage(board.side) }
                         }
                     }
                 }
             }
 
-            val tokenFocus = Modifier.focusRequester(token).focusProperties { right = start; up = second; down = events }
-            val startFocus = Modifier.focusRequester(start).focusProperties { left = token; up = second; down = boot }
+            val tokenFocus = Modifier.focusRequester(token).focusProperties {
+                right = start
+                up =
+                    second
+                down = events
+            }
+            val startFocus = Modifier.focusRequester(start).focusProperties {
+                left = token
+                up =
+                    second
+                down = boot
+            }
             val actions: @Composable () -> Unit = {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BridgeButton("Access token", tokenFocus, onClick = onToken)
@@ -223,15 +290,30 @@ internal fun BridgeScreen(
 
             val note = state.warning ?: when {
                 state.running -> "Home Assistant uses the access token to reach each skylight."
-                state.boards.any { it.connected } -> "Start the bridge to accept commands from Home Assistant."
+
+                state.boards.any {
+                    it.connected
+                } -> "Start the bridge to accept commands from Home Assistant."
+
                 else -> "Connect one XIAO at a time to assign LEFT and RIGHT."
             }
-            val bootFocus = Modifier.focusRequester(boot).focusProperties { up = start; left = events }
-            val eventFocus = Modifier.focusRequester(events).focusProperties { up = token; right = boot }
+            val bootFocus = Modifier.focusRequester(boot).focusProperties {
+                up = start
+                left =
+                    events
+            }
+            val eventFocus = Modifier.focusRequester(events).focusProperties {
+                up = token
+                right =
+                    boot
+            }
             val bootLabel = if (state.startOnBoot) "Start on boot · On" else "Start on boot · Off"
             if (compact) {
-                Text(note, style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.warning == null) Muted else Amber)
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.warning == null) Muted else Amber
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BridgeButton("Recent events", eventFocus, onClick = onEvents)
                     BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
@@ -242,8 +324,12 @@ internal fun BridgeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.warning == null) Muted else Amber)
+                    Text(
+                        note,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.warning == null) Muted else Amber
+                    )
                     BridgeButton("Recent events", eventFocus, onClick = onEvents)
                     BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
                 }
@@ -265,8 +351,11 @@ private fun BridgeStateBadge(running: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(Modifier.size(6.dp).background(color, CircleShape))
-        Text(if (running) "Bridge running" else "Bridge stopped", color = color,
-            style = MaterialTheme.typography.labelMedium)
+        Text(
+            if (running) "Bridge running" else "Bridge stopped",
+            color = color,
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
 
@@ -278,27 +367,49 @@ private fun BoardRow(board: BoardRowState, compact: Boolean, action: @Composable
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(board.side.label, color = Ink, style = MaterialTheme.typography.titleMedium,
-                letterSpacing = 0.65.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                board.side.label,
+                color = Ink,
+                style = MaterialTheme.typography.titleMedium,
+                letterSpacing = 0.65.sp
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 val status = when {
                     board.connected -> "Connected"
                     board.serial != null -> "Unavailable"
                     else -> "No board assigned"
                 }
-                Box(Modifier.size(5.dp).background(if (board.connected) Lime else Line, CircleShape))
-                Text(status, color = if (board.connected) Lime else Muted, style = MaterialTheme.typography.bodyMedium)
+                Box(
+                    Modifier.size(5.dp).background(if (board.connected) Lime else Line, CircleShape)
+                )
+                Text(
+                    status,
+                    color = if (board.connected) Lime else Muted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 board.serial?.let {
-                    Text(it, color = Muted, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        it,
+                        color = Muted,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
             }
         }
         if (!compact) {
-            Text("/${board.side.route}/status", color = Muted, fontFamily = FontFamily.Monospace,
+            Text(
+                "/${board.side.route}/status",
+                color = Muted,
+                fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(112.dp).background(Background, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
         }
         action()
     }
@@ -308,8 +419,12 @@ private fun BoardRow(board: BoardRowState, compact: Boolean, action: @Composable
 private fun BridgeAddress(address: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Bridge address", color = Muted, style = MaterialTheme.typography.labelMedium)
-        Text(address ?: "Network unavailable", color = Ink, fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.titleSmall)
+        Text(
+            address ?: "Network unavailable",
+            color = Ink,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.titleSmall
+        )
     }
 }
 
@@ -350,7 +465,10 @@ internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (S
             ) {
                 when (dialog) {
                     is BridgeDialog.Choose -> {
-                        Text("Assign ${dialog.side.label}", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "Assign ${dialog.side.label}",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
                         dialog.options.forEach { option ->
                             BridgeButton(option.label, Modifier.fillMaxWidth()) {
                                 onDismiss()
@@ -358,12 +476,18 @@ internal fun BridgePopup(dialog: BridgeDialog, onDismiss: () -> Unit, onCopy: (S
                             }
                         }
                     }
+
                     is BridgeDialog.Token -> {
                         Text("Access token", style = MaterialTheme.typography.headlineSmall)
-                        Text(dialog.value, fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.titleMedium, color = Lime)
+                        Text(
+                            dialog.value,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Lime
+                        )
                         BridgeButton("Copy", onClick = { onCopy(dialog.value) })
                     }
+
                     is BridgeDialog.Events -> RecentEvents(dialog.entries)
                 }
                 Spacer(Modifier.height(1.dp))
@@ -388,7 +512,11 @@ private fun RecentEvents(entries: List<BridgeLog.Event>) {
     }
     for (entry in pages[page]) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(timeFormat.format(entry.time), style = MaterialTheme.typography.labelMedium, color = Muted)
+            Text(
+                timeFormat.format(entry.time),
+                style = MaterialTheme.typography.labelMedium,
+                color = Muted
+            )
             Text(entry.message, style = MaterialTheme.typography.bodyMedium, color = Ink)
         }
     }
@@ -404,10 +532,17 @@ private fun SkylightBridgePreview() {
     SkylightTheme {
         BridgeScreen(
             state = BridgeUiState(
-                boards = listOf(BoardRowState(Side.LEFT, "DEMO-LEFT", connected = true), BoardRowState(Side.RIGHT)),
+                boards = listOf(
+                    BoardRowState(Side.LEFT, "DEMO-LEFT", connected = true),
+                    BoardRowState(Side.RIGHT)
+                ),
                 address = "http://bravia.example.invalid:8787"
             ),
-            onManage = {}, onToken = {}, onEvents = {}, onToggle = {}, onToggleBoot = {}
+            onManage = {},
+            onToken = {},
+            onEvents = {},
+            onToggle = {},
+            onToggleBoot = {}
         )
     }
 }

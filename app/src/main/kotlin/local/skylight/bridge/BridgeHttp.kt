@@ -76,13 +76,20 @@ internal class BridgeHttp(
                 val credential = headers.drop(1).firstOrNull {
                     it.substringBefore(':').equals("Authorization", ignoreCase = true)
                 }?.substringAfter(':')?.trim().orEmpty()
-                if (!MessageDigest.isEqual(authorization, credential.toByteArray(Charsets.US_ASCII))) {
+                if (!MessageDigest.isEqual(
+                        authorization,
+                        credential.toByteArray(Charsets.US_ASCII)
+                    )
+                ) {
                     reply(socket, 401, "unauthorized")
                     return
                 }
                 if (request[1] == "/health") {
-                    if (request[0] == "GET") respond(socket, 200, health())
-                    else reply(socket, 405, "method_not_allowed")
+                    if (request[0] == "GET") {
+                        respond(socket, 200, health())
+                    } else {
+                        reply(socket, 405, "method_not_allowed")
+                    }
                     return
                 }
                 val route = ROUTE.matchEntire(request[1])
@@ -173,6 +180,7 @@ internal class BridgeHttp(
     companion object {
         private const val INPUT_TIMEOUT_MS = 2500
         private val HTTP_VERSIONS = setOf("HTTP/1.0", "HTTP/1.1")
-        private val ROUTE = Regex("^/(left|right)/(status|open|stop|close|position/(100|[1-9]?[0-9]))$")
+        private val ROUTE =
+            Regex("^/(left|right)/(status|open|stop|close|position/(100|[1-9]?[0-9]))$")
     }
 }

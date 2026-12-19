@@ -46,8 +46,13 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             val side = pendingSide ?: return
             if (intent.action != PERMISSION_ACTION) return
-            val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                ?: return
+            val device =
+                IntentCompat.getParcelableExtra(
+                    intent,
+                    UsbManager.EXTRA_DEVICE,
+                    UsbDevice::class.java
+                )
+                    ?: return
             if (device.deviceId != pendingDeviceId) return
             pendingSide = null
             pendingDeviceId = null
@@ -66,7 +71,8 @@ class MainActivity : ComponentActivity() {
         config = BridgeConfig(this)
         events = BridgeLog(this)
         boards = XiaoBoards(this, config)
-        pendingSide = Side.entries.firstOrNull { it.route == savedInstanceState?.getString("usb_side") }
+        pendingSide =
+            Side.entries.firstOrNull { it.route == savedInstanceState?.getString("usb_side") }
         pendingDeviceId = pendingSide?.let { savedInstanceState?.getInt("usb_id") }
         ContextCompat.registerReceiver(
             this,
@@ -155,8 +161,11 @@ class MainActivity : ComponentActivity() {
 
         val options = devices.map { device ->
             val serial = boards.serial(device)
-            val label = if (serial != null) "XIAO  ·  $serial"
-                else "Authorize XIAO on USB device ${device.deviceId}"
+            val label = if (serial != null) {
+                "XIAO  ·  $serial"
+            } else {
+                "Authorize XIAO on USB device ${device.deviceId}"
+            }
             BridgeDialog.Option(label) {
                 authorize(side, device)
             }
@@ -179,7 +188,9 @@ class MainActivity : ComponentActivity() {
             pendingDeviceId = device.deviceId
             val intent = Intent(PERMISSION_ACTION).setPackage(packageName)
             val result = PendingIntent.getBroadcast(
-                this, device.deviceId, intent,
+                this,
+                device.deviceId,
+                intent,
                 PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             try {
@@ -197,7 +208,11 @@ class MainActivity : ComponentActivity() {
         val serial = boards.serial(device)
         message = when {
             serial == null -> "The board did not provide a USB serial number."
-            serial == config.serial(side.other()) -> "This board is already assigned to ${side.other().label}."
+
+            serial == config.serial(
+                side.other()
+            ) -> "This board is already assigned to ${side.other().label}."
+
             else -> {
                 config.assign(side, serial)
                 BridgeService.error = null

@@ -15,7 +15,10 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         events.record("Boot completed. Starting the bridge.")
-        val service = Intent(context, BridgeService::class.java).setAction(BridgeService.ACTION_START)
+        val service = Intent(
+            context,
+            BridgeService::class.java
+        ).setAction(BridgeService.ACTION_START)
         try {
             context.startForegroundService(service)
         } catch (error: SecurityException) {

@@ -17,6 +17,7 @@ class BridgeAdminReceiver : BroadcastReceiver() {
         try {
             val result = when (intent.getStringExtra("command")) {
                 "status" -> status(config, boards)
+
                 "boot" -> {
                     @Suppress("DEPRECATION")
                     val enabled = intent.extras?.get("enabled") as? Boolean
@@ -24,6 +25,7 @@ class BridgeAdminReceiver : BroadcastReceiver() {
                     config.startOnBoot = enabled
                     status(config, boards)
                 }
+
                 "configure" -> {
                     checkStopped()
                     val changes = Side.entries.mapNotNull { side ->
@@ -38,16 +40,24 @@ class BridgeAdminReceiver : BroadcastReceiver() {
                     config.updateAssignments(changes)
                     status(config, boards)
                 }
+
                 "unassign" -> {
                     checkStopped()
-                    val side = Side.entries.singleOrNull { it.route == intent.getStringExtra("side") }
+                    val side = Side.entries.singleOrNull {
+                        it.route == intent.getStringExtra("side")
+                    }
                     requireNotNull(side) { "Choose side left or right." }
                     config.assign(side, null)
                     status(config, boards)
                 }
+
                 "authorize" -> authorize(context, intent, boards)
+
                 "token" -> JSONObject().put("token", config.token())
-                else -> throw IllegalArgumentException("Choose status, boot, configure, unassign, authorize, or token.")
+
+                else -> throw IllegalArgumentException(
+                    "Choose status, boot, configure, unassign, authorize, or token."
+                )
             }
             if (isOrderedBroadcast) setResult(0, result.toString(), null)
         } catch (failure: IllegalArgumentException) {
@@ -66,16 +76,21 @@ class BridgeAdminReceiver : BroadcastReceiver() {
     private fun status(config: BridgeConfig, boards: XiaoBoards): JSONObject {
         val slots = JSONObject()
         for (side in Side.entries) {
-            slots.put(side.route, JSONObject()
-                .put("serial", config.serial(side) ?: JSONObject.NULL)
-                .put("connected", boards.find(side) != null))
+            slots.put(
+                side.route,
+                JSONObject()
+                    .put("serial", config.serial(side) ?: JSONObject.NULL)
+                    .put("connected", boards.find(side) != null)
+            )
         }
         val devices = JSONArray()
         for (device in boards.devices()) {
-            devices.put(JSONObject()
-                .put("id", device.deviceId)
-                .put("serial", boards.serial(device) ?: JSONObject.NULL)
-                .put("authorized", boards.manager.hasPermission(device)))
+            devices.put(
+                JSONObject()
+                    .put("id", device.deviceId)
+                    .put("serial", boards.serial(device) ?: JSONObject.NULL)
+                    .put("authorized", boards.manager.hasPermission(device))
+            )
         }
         return JSONObject()
             .put("running", BridgeService.running)
@@ -94,15 +109,22 @@ class BridgeAdminReceiver : BroadcastReceiver() {
         } else {
             devices.singleOrNull { !boards.manager.hasPermission(it) }
                 ?: devices.singleOrNull()
-                ?: throw IllegalArgumentException("Use status to find a XIAO and specify device_id.")
+                ?: throw IllegalArgumentException(
+                    "Use status to find a XIAO and specify device_id."
+                )
         }
 
         val authorized = boards.manager.hasPermission(device)
         if (!authorized) {
             // Android records the grant. This explicit callback does not alter slot assignments.
-            val callback = Intent(context, BridgeAdminReceiver::class.java).setAction(ACTION_USB_RESULT)
+            val callback = Intent(
+                context,
+                BridgeAdminReceiver::class.java
+            ).setAction(ACTION_USB_RESULT)
             val result = PendingIntent.getBroadcast(
-                context, device.deviceId, callback,
+                context,
+                device.deviceId,
+                callback,
                 PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             boards.manager.requestPermission(device, result)

@@ -6,10 +6,10 @@ import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
-import org.json.JSONException
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import org.json.JSONException
+import org.json.JSONObject
 
 internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
     val manager: UsbManager = context.getSystemService(UsbManager::class.java)
@@ -91,7 +91,11 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
                 try {
                     val event = JSONObject(candidate)
                     val type = event.optString("event")
-                    if (type == "velux_error") throw BridgeHttp.Failure(502, "board_rejected_command")
+                    if (type ==
+                        "velux_error"
+                    ) {
+                        throw BridgeHttp.Failure(502, "board_rejected_command")
+                    }
                     if (type == expectedType && event.optString("device") == "skylight" &&
                         event.optString("action") == action
                     ) {

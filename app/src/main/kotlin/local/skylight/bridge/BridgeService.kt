@@ -14,8 +14,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.os.postDelayed
-import org.json.JSONObject
 import java.io.IOException
+import org.json.JSONObject
 
 class BridgeService : Service() {
     private var server: BridgeHttp? = null
@@ -32,7 +32,11 @@ class BridgeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (server != null) return START_NOT_STICKY
         if (intent?.action != ACTION_START) {
-            return rejectStart(startId, "Unknown bridge service action.", "Startup skipped: unknown service action.")
+            return rejectStart(
+                startId,
+                "Unknown bridge service action.",
+                "Startup skipped: unknown service action."
+            )
         }
         error = null
         val config = BridgeConfig(this)
@@ -48,7 +52,11 @@ class BridgeService : Service() {
 
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                startForeground(
+                    NOTIFICATION,
+                    notification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
             } else {
                 startForeground(NOTIFICATION, notification())
             }
@@ -62,14 +70,21 @@ class BridgeService : Service() {
 
         try {
             val startedAt = SystemClock.elapsedRealtime()
-            server = BridgeHttp(BridgeConfig.PORT, config.token(), { health(config, boards, startedAt) }) { side, command ->
-                try {
-                    boards.send(side, command)
-                } catch (failure: BridgeHttp.Failure) {
-                    events.record("${side.label} ${command.substringBefore(' ')} failed: ${failure.code}.", usbError = true)
-                    throw failure
+            server =
+                BridgeHttp(BridgeConfig.PORT, config.token(), {
+                    health(config, boards, startedAt)
+                }) { side, command ->
+                    try {
+                        boards.send(side, command)
+                    } catch (failure: BridgeHttp.Failure) {
+                        val action = command.substringBefore(' ')
+                        events.record(
+                            "${side.label} $action failed: ${failure.code}.",
+                            usbError = true
+                        )
+                        throw failure
+                    }
                 }
-            }
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SkylightBridge:server")
                 .also { it.acquire() }
@@ -95,28 +110,37 @@ class BridgeService : Service() {
         val notification = notification("Bridge could not start")
         when {
             Build.VERSION.SDK_INT >= 34 -> {
-                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+                startForeground(
+                    NOTIFICATION,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+                )
             }
+
             Build.VERSION.SDK_INT >= 29 -> {
-                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                startForeground(
+                    NOTIFICATION,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
             }
+
             else -> startForeground(NOTIFICATION, notification)
         }
         stopSelf(startId)
         return START_NOT_STICKY
     }
 
-    private fun connections(boards: XiaoBoards) = Side.entries.associateWith { boards.find(it) != null }
+    private fun connections(boards: XiaoBoards) =
+        Side.entries.associateWith { boards.find(it) != null }
 
     private fun watchUsb(boards: XiaoBoards, previous: Map<Side, Boolean>) {
         handler.postDelayed(5_000L) {
             val connected = connections(boards)
             for ((side, online) in connected) {
                 if (previous[side] != online) {
-                    events.record(
-                        if (online) "${side.label} USB connected." else "${side.label} USB unavailable.",
-                        usbError = !online
-                    )
+                    val usbStatus = if (online) "connected" else "unavailable"
+                    events.record("${side.label} USB $usbStatus.", usbError = !online)
                 }
             }
             watchUsb(boards, connected)
@@ -128,9 +152,12 @@ class BridgeService : Service() {
         val assigned = Side.entries.filter { config.serial(it) != null }
         val slots = JSONObject()
         for (side in Side.entries) {
-            slots.put(side.route, JSONObject()
-                .put("assigned", side in assigned)
-                .put("connected", connected.getValue(side)))
+            slots.put(
+                side.route,
+                JSONObject()
+                    .put("assigned", side in assigned)
+                    .put("connected", connected.getValue(side))
+            )
         }
         return JSONObject()
             .put("healthy", assigned.isNotEmpty() && assigned.all { connected.getValue(it) })
@@ -145,7 +172,9 @@ class BridgeService : Service() {
             NotificationChannel(CHANNEL, "Skylight connection", NotificationManager.IMPORTANCE_LOW)
         )
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return Notification.Builder(this, CHANNEL)
@@ -176,8 +205,10 @@ class BridgeService : Service() {
         internal const val ACTION_START = "local.skylight.bridge.START"
         private const val CHANNEL = "skylight_bridge"
         private const val NOTIFICATION = 8787
+
         @Volatile internal var running = false
             private set
+
         @Volatile internal var error: String? = null
     }
 }

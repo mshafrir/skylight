@@ -73,8 +73,10 @@ tokens or board serial numbers.
 Use Java 17 or newer and Android SDK 37.1.
 
 ```sh
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug ktlintCheck
 ```
+
+Run `./gradlew ktlintFormat` to format the Kotlin sources and Gradle scripts.
 
 For a signed release, set `SKYLIGHT_KEYSTORE` to the path to a keystore with an alias named
 `skylight-bridge`, and set `SKYLIGHT_STORE_PASSWORD`. Then run `./gradlew :app:assembleRelease`.

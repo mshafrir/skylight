@@ -31,7 +31,12 @@ internal class BridgeLog(context: Context) {
         }
         val updated = (listOf(Event(now, message)) + entries).take(60)
         preferences.edit {
-            putString("events", updated.joinToString("\n") { "${it.time.toEpochMilli()}\t${it.message}" })
+            putString(
+                "events",
+                updated.joinToString("\n") {
+                    "${it.time.toEpochMilli()}\t${it.message}"
+                }
+            )
             if (usbError) putString("last_usb_error", message)
         }
     }

@@ -1,13 +1,13 @@
 package local.skylight.bridge
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class BridgeHttpTest {
     @Test
@@ -21,8 +21,14 @@ class BridgeHttpTest {
             "{\"position\":37}\n"
         }.use { server ->
             val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
-            fun request(path: String, method: String, authorized: Boolean = true): HttpResponse<String> {
-                val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:${server.port}$path"))
+            fun request(
+                path: String,
+                method: String,
+                authorized: Boolean = true
+            ): HttpResponse<String> {
+                val request = HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:${server.port}$path")
+                )
                     .method(method, HttpRequest.BodyPublishers.noBody())
                 if (authorized) request.header("Authorization", "Bearer test-token")
                 return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
@@ -47,8 +53,15 @@ class BridgeHttpTest {
             assertTrue(right.body().contains("board_unavailable"))
             assertEquals(200, request("/right/position/100", "POST").statusCode())
             assertEquals(200, request("/left/close", "POST").statusCode())
-            assertEquals(listOf(Side.LEFT to "status", Side.RIGHT to "status",
-                Side.RIGHT to "pos 100", Side.LEFT to "close"), calls)
+            assertEquals(
+                listOf(
+                    Side.LEFT to "status",
+                    Side.RIGHT to "status",
+                    Side.RIGHT to "pos 100",
+                    Side.LEFT to "close"
+                ),
+                calls
+            )
         }
     }
 }
