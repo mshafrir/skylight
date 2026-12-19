@@ -9,6 +9,16 @@ import com.hoho.android.usbserial.driver.UsbSerialPort
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
+internal data class UsbInventory(
+    val authorizedSerials: List<String>,
+    val permissionRequired: Boolean = false
+) {
+    fun rows(assignedSerial: (Side) -> String?): List<BoardRowState> = Side.entries.map { side ->
+        val serial = assignedSerial(side)
+        BoardRowState(side, serial, serial != null && authorizedSerials.count { it == serial } == 1)
+    }
+}
+
 internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
     val manager: UsbManager = context.getSystemService(UsbManager::class.java)
     private val boardLocks = Side.entries.associateWith { Any() }
@@ -29,6 +39,11 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
     fun find(side: Side): UsbDevice? {
         val assigned = config.serial(side) ?: return null
         return devices().singleOrNull { serial(it) == assigned }
+    }
+
+    fun inventory(): UsbInventory {
+        val (authorized, unauthorized) = devices().partition(manager::hasPermission)
+        return UsbInventory(authorized.mapNotNull(::serial), unauthorized.isNotEmpty())
     }
 
     fun send(side: Side, command: String): SkylightReply = synchronized(boardLocks.getValue(side)) {

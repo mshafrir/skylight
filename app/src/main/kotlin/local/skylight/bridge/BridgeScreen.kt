@@ -149,6 +149,7 @@ internal data class BridgeUiState(
     val boards: List<BoardRowState> = Side.entries.map { BoardRowState(it) },
     val address: String? = null,
     val status: BridgeStatus = BridgeStatus.Stopped,
+    val usbPermissionRequired: Boolean = false,
     val startOnBoot: Boolean = false,
     val warning: String? = null
 )
@@ -244,6 +245,19 @@ internal fun BridgeScreen(
                                 }
                             ) { onManage(board.side) }
                         }
+                    }
+                    if (state.usbPermissionRequired) {
+                        val usbMessage = if (state.status.active) {
+                            "Stop the bridge before authorizing a XIAO that needs USB access."
+                        } else {
+                            "A XIAO needs USB access. Choose Assign USB or Manage USB to authorize it."
+                        }
+                        Text(
+                            usbMessage,
+                            Modifier.padding(start = 22.dp, end = 22.dp, bottom = 13.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Amber
+                        )
                     }
                 }
             }

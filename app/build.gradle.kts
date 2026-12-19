@@ -18,6 +18,7 @@ android {
         targetSdk = 37
         versionCode = 7
         versionName = "0.5.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -57,7 +58,12 @@ dependencies {
     implementation(libs.androidx.tv.material)
     implementation(libs.compose.preview)
     debugImplementation(libs.compose.tooling)
+    debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.compose.test.junit)
     implementation(libs.usb.serial)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

@@ -78,6 +78,11 @@ Use Java 17 or newer and Android SDK 37.1.
 
 Run `./gradlew ktlintFormat` to format the Kotlin sources and Gradle scripts.
 
+Run the AndroidX USB tests on a test emulator with
+`ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest`. Substitute
+your emulator's serial. The tests simulate USB permission and unplugging and do
+not require a physical board.
+
 For a signed release, set `SKYLIGHT_KEYSTORE` to the path to a keystore with an alias named
 `skylight-bridge`, and set `SKYLIGHT_STORE_PASSWORD`. Then run `./gradlew :app:assembleRelease`.
 Use the same signing key for updates to a sideloaded install.

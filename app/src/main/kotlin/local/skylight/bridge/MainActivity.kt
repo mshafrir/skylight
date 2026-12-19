@@ -121,12 +121,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh() {
-        val rows = Side.entries.map { side ->
-            BoardRowState(side, config.serial(side), boards.find(side) != null)
-        }
+        val inventory = boards.inventory()
         ui = BridgeUiState(
-            boards = rows,
+            boards = inventory.rows(config::serial),
             address = networkAddress()?.let { "http://$it:${BridgeConfig.PORT}" },
+            usbPermissionRequired = inventory.permissionRequired,
             startOnBoot = config.startOnBoot,
             warning = message
         )
