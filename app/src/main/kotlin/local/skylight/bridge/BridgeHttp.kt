@@ -12,12 +12,13 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
 
 internal class BridgeHttp(
     port: Int,
     token: String,
-    private val health: () -> String,
-    private val send: (Side, String) -> String
+    private val health: () -> BridgeHealth,
+    private val send: (Side, String) -> SkylightReply
 ) : Closeable {
     class Failure(val status: Int, val code: String) : Exception()
 
@@ -86,7 +87,7 @@ internal class BridgeHttp(
                 }
                 if (request[1] == "/health") {
                     if (request[0] == "GET") {
-                        respond(socket, 200, health())
+                        respond(socket, 200, Json.encodeToString(health()))
                     } else {
                         reply(socket, 405, "method_not_allowed")
                     }
@@ -106,7 +107,8 @@ internal class BridgeHttp(
                 }
                 val position = route.groups[3]?.value
                 try {
-                    respond(socket, 200, send(side, position?.let { "pos $it" } ?: action))
+                    val response = send(side, position?.let { "pos $it" } ?: action)
+                    respond(socket, 200, Json.encodeToString(response) + "\n")
                 } catch (failure: Failure) {
                     reply(socket, failure.status, failure.code)
                 }
@@ -152,7 +154,7 @@ internal class BridgeHttp(
     }
 
     private fun reply(socket: Socket, status: Int, code: String) {
-        respond(socket, status, "{\"error\":\"$code\"}\n")
+        respond(socket, status, Json.encodeToString(BridgeError(code)) + "\n")
     }
 
     private fun respond(socket: Socket, status: Int, json: String) {

@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 internal sealed interface BridgeStatus {
     data object Stopped : BridgeStatus
@@ -171,24 +170,19 @@ class BridgeService : Service() {
         }
     }
 
-    private fun health(config: BridgeConfig, boards: XiaoBoards, startedAt: Long): String {
+    private fun health(config: BridgeConfig, boards: XiaoBoards, startedAt: Long): BridgeHealth {
         val connected = connections(boards)
         val assigned = Side.entries.filter { config.serial(it) != null }
-        val slots = JSONObject()
-        for (side in Side.entries) {
-            slots.put(
-                side.route,
-                JSONObject()
-                    .put("assigned", side in assigned)
-                    .put("connected", connected.getValue(side))
-            )
+        val slots = Side.entries.associate { side ->
+            side.route to
+                SlotHealth(assigned = side in assigned, connected = connected.getValue(side))
         }
-        return JSONObject()
-            .put("healthy", assigned.isNotEmpty() && assigned.all { connected.getValue(it) })
-            .put("uptime_seconds", (SystemClock.elapsedRealtime() - startedAt) / 1000)
-            .put("slots", slots)
-            .put("last_usb_error", events.lastUsbError() ?: JSONObject.NULL)
-            .toString()
+        return BridgeHealth(
+            healthy = assigned.isNotEmpty() && assigned.all { connected.getValue(it) },
+            uptimeSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000,
+            slots = slots,
+            lastUsbError = events.lastUsbError()
+        )
     }
 
     private fun notification(text: String = "Available to Home Assistant"): Notification {

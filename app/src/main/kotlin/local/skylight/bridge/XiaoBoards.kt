@@ -8,8 +8,6 @@ import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import org.json.JSONException
-import org.json.JSONObject
 
 internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
     val manager: UsbManager = context.getSystemService(UsbManager::class.java)
@@ -33,12 +31,12 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
         return devices().singleOrNull { serial(it) == assigned }
     }
 
-    fun send(side: Side, command: String): String = synchronized(boardLocks.getValue(side)) {
+    fun send(side: Side, command: String): SkylightReply = synchronized(boardLocks.getValue(side)) {
         val device = find(side) ?: throw BridgeHttp.Failure(503, "board_unavailable")
         exchange(device, command)
     }
 
-    private fun exchange(device: UsbDevice, command: String): String {
+    private fun exchange(device: UsbDevice, command: String): SkylightReply {
         val connection = try {
             manager.openDevice(device)
         } catch (_: SecurityException) {
@@ -73,10 +71,9 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
         }
     }
 
-    private fun receive(port: UsbSerialPort, buffer: ByteArray, command: String): String {
+    private fun receive(port: UsbSerialPort, buffer: ByteArray, command: String): SkylightReply {
         val deadline = SystemClock.elapsedRealtime() + 5500
         val action = command.substringBefore(' ')
-        val expectedType = if (action == "status") "velux_status" else "velux_state"
         val line = ByteArrayOutputStream(256)
         while (SystemClock.elapsedRealtime() < deadline && !Thread.currentThread().isInterrupted) {
             val length = port.read(buffer, 100)
@@ -87,28 +84,10 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
                 }
                 val candidate = line.toString(Charsets.UTF_8.name()).trim()
                 line.reset()
-                if (!candidate.startsWith("{\"event\":")) continue
-                try {
-                    val event = JSONObject(candidate)
-                    val type = event.optString("event")
-                    if (type ==
-                        "velux_error"
-                    ) {
-                        throw BridgeHttp.Failure(502, "board_rejected_command")
+                if (candidate.startsWith('{')) {
+                    decodeSkylightReply(candidate, action)?.let {
+                        return it
                     }
-                    if (type == expectedType && event.optString("device") == "skylight" &&
-                        event.optString("action") == action
-                    ) {
-                        return JSONObject()
-                            .put("event", type)
-                            .put("device", "skylight")
-                            .put("action", action)
-                            .put("position", event.getInt("position"))
-                            .put("paired", event.getBoolean("paired"))
-                            .toString() + "\n"
-                    }
-                } catch (_: JSONException) {
-                    // A firmware diagnostic or partial line is not a command response.
                 }
             }
         }

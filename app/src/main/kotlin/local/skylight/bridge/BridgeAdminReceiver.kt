@@ -4,8 +4,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** Receives explicit management broadcasts from callers holding android.permission.DUMP. */
 class BridgeAdminReceiver : BroadcastReceiver() {
@@ -53,13 +54,13 @@ class BridgeAdminReceiver : BroadcastReceiver() {
 
                 "authorize" -> authorize(context, intent, boards)
 
-                "token" -> JSONObject().put("token", config.token())
+                "token" -> Json.encodeToString(AccessToken(config.token()))
 
                 else -> throw IllegalArgumentException(
                     "Choose status, boot, configure, unassign, authorize, or token."
                 )
             }
-            if (isOrderedBroadcast) setResult(0, result.toString(), null)
+            if (isOrderedBroadcast) setResult(0, result, null)
         } catch (failure: IllegalArgumentException) {
             reportError(failure.message ?: "Invalid management request.")
         } catch (failure: IllegalStateException) {
@@ -75,36 +76,31 @@ class BridgeAdminReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun status(config: BridgeConfig, boards: XiaoBoards): JSONObject {
-        val slots = JSONObject()
-        for (side in Side.entries) {
-            slots.put(
-                side.route,
-                JSONObject()
-                    .put("serial", config.serial(side) ?: JSONObject.NULL)
-                    .put("connected", boards.find(side) != null)
-            )
+    private fun status(config: BridgeConfig, boards: XiaoBoards): String {
+        val slots = Side.entries.associate { side ->
+            side.route to AdminSlot(config.serial(side), boards.find(side) != null)
         }
-        val devices = JSONArray()
-        for (device in boards.devices()) {
-            devices.put(
-                JSONObject()
-                    .put("id", device.deviceId)
-                    .put("serial", boards.serial(device) ?: JSONObject.NULL)
-                    .put("authorized", boards.manager.hasPermission(device))
+        val devices = boards.devices().map { device ->
+            AdminUsbDevice(
+                id = device.deviceId,
+                serial = boards.serial(device),
+                authorized = boards.manager.hasPermission(device)
             )
         }
         val status = BridgeService.status.value
-        return JSONObject()
-            .put("running", status == BridgeStatus.Running)
-            .put("start_on_boot", config.startOnBoot)
-            .put("port", BridgeConfig.PORT)
-            .put("slots", slots)
-            .put("usb", devices)
-            .put("error", (status as? BridgeStatus.Failed)?.message ?: JSONObject.NULL)
+        return Json.encodeToString(
+            AdminStatus(
+                running = status == BridgeStatus.Running,
+                startOnBoot = config.startOnBoot,
+                port = BridgeConfig.PORT,
+                slots = slots,
+                usb = devices,
+                error = (status as? BridgeStatus.Failed)?.message
+            )
+        )
     }
 
-    private fun authorize(context: Context, intent: Intent, boards: XiaoBoards): JSONObject {
+    private fun authorize(context: Context, intent: Intent, boards: XiaoBoards): String {
         val devices = boards.devices()
         val device = if (intent.hasExtra("device_id")) {
             devices.singleOrNull { it.deviceId == intent.getIntExtra("device_id", -1) }
@@ -132,13 +128,38 @@ class BridgeAdminReceiver : BroadcastReceiver() {
             )
             boards.manager.requestPermission(device, result)
         }
-        return JSONObject().put("device_id", device.deviceId).put("authorized", authorized)
-            .put("prompt_requested", !authorized)
+        return Json.encodeToString(UsbAuthorization(device.deviceId, authorized, !authorized))
     }
 
     private fun reportError(message: String) {
-        if (isOrderedBroadcast) setResult(1, JSONObject().put("error", message).toString(), null)
+        if (isOrderedBroadcast) setResult(1, Json.encodeToString(BridgeError(message)), null)
     }
+
+    @Serializable
+    private data class AdminStatus(
+        val running: Boolean,
+        @SerialName("start_on_boot") val startOnBoot: Boolean,
+        val port: Int,
+        val slots: Map<String, AdminSlot>,
+        val usb: List<AdminUsbDevice>,
+        val error: String?
+    )
+
+    @Serializable
+    private data class AdminSlot(val serial: String?, val connected: Boolean)
+
+    @Serializable
+    private data class AdminUsbDevice(val id: Int, val serial: String?, val authorized: Boolean)
+
+    @Serializable
+    private data class UsbAuthorization(
+        @SerialName("device_id") val deviceId: Int,
+        val authorized: Boolean,
+        @SerialName("prompt_requested") val promptRequested: Boolean
+    )
+
+    @Serializable
+    private data class AccessToken(val token: String)
 
     companion object {
         private const val ACTION_MANAGE = "local.skylight.bridge.MANAGE"
