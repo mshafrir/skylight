@@ -51,6 +51,7 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.tv:tv-material:1.1.0")
     implementation("androidx.compose.ui:ui-tooling-preview:1.13.1")

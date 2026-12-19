@@ -148,8 +148,7 @@ internal data class BoardRowState(
 internal data class BridgeUiState(
     val boards: List<BoardRowState> = Side.entries.map { BoardRowState(it) },
     val address: String? = null,
-    val running: Boolean = false,
-    val starting: Boolean = false,
+    val status: BridgeStatus = BridgeStatus.Stopped,
     val startOnBoot: Boolean = false,
     val warning: String? = null
 )
@@ -210,7 +209,7 @@ internal fun BridgeScreen(
                     style = MaterialTheme.typography.headlineLarge,
                     color = Ink
                 )
-                BridgeStateBadge(state.running)
+                BridgeStateBadge(state.status)
             }
 
             Surface(
@@ -265,9 +264,9 @@ internal fun BridgeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BridgeButton("Access token", tokenFocus, onClick = onToken)
                     BridgeButton(
-                        when {
-                            state.running -> "Stop bridge"
-                            state.starting -> "Starting…"
+                        when (state.status) {
+                            BridgeStatus.Running -> "Stop bridge"
+                            BridgeStatus.Starting -> "Starting…"
                             else -> "Start bridge"
                         },
                         startFocus,
@@ -288,8 +287,10 @@ internal fun BridgeScreen(
                 }
             }
 
-            val note = state.warning ?: when {
-                state.running -> "Home Assistant uses the access token to reach each skylight."
+            val warning = (state.status as? BridgeStatus.Failed)?.message ?: state.warning
+            val note = warning ?: when {
+                state.status == BridgeStatus.Running ->
+                    "Home Assistant uses the access token to reach each skylight."
 
                 state.boards.any {
                     it.connected
@@ -312,7 +313,7 @@ internal fun BridgeScreen(
                 Text(
                     note,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.warning == null) Muted else Amber
+                    color = if (warning == null) Muted else Amber
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BridgeButton("Recent events", eventFocus, onClick = onEvents)
@@ -328,7 +329,7 @@ internal fun BridgeScreen(
                         note,
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.warning == null) Muted else Amber
+                        color = if (warning == null) Muted else Amber
                     )
                     BridgeButton("Recent events", eventFocus, onClick = onEvents)
                     BridgeButton(bootLabel, bootFocus, onClick = onToggleBoot)
@@ -341,10 +342,25 @@ internal fun BridgeScreen(
 }
 
 @Composable
-private fun BridgeStateBadge(running: Boolean) {
-    val color = if (running) Lime else Muted
+private fun BridgeStateBadge(status: BridgeStatus) {
+    val (label, color) = when (status) {
+        BridgeStatus.Stopped -> "Bridge stopped" to Muted
+        BridgeStatus.Starting -> "Bridge starting" to Amber
+        BridgeStatus.Running -> "Bridge running" to Lime
+        is BridgeStatus.Failed -> "Bridge error" to Amber
+    }
     Row(
-        Modifier.border(1.dp, if (running) Color(0xFF597343) else Line, CircleShape)
+        Modifier.border(
+            1.dp,
+            if (status ==
+                BridgeStatus.Running
+            ) {
+                Color(0xFF597343)
+            } else {
+                Line
+            },
+            CircleShape
+        )
             .background(Color(0xFF203127), CircleShape)
             .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -352,7 +368,7 @@ private fun BridgeStateBadge(running: Boolean) {
     ) {
         Box(Modifier.size(6.dp).background(color, CircleShape))
         Text(
-            if (running) "Bridge running" else "Bridge stopped",
+            label,
             color = color,
             style = MaterialTheme.typography.labelMedium
         )

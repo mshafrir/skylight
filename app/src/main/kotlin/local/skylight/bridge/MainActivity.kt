@@ -3,6 +3,7 @@ package local.skylight.bridge
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -10,7 +11,9 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -20,10 +23,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.getSystemService
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import java.net.Inet4Address
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -35,8 +38,6 @@ class MainActivity : ComponentActivity() {
     private var pendingSide: Side? = null
     private var pendingDeviceId: Int? = null
     private var message: String? = null
-    private var starting = false
-    private var startTimeout: Job? = null
     private var ui by mutableStateOf(BridgeUiState())
     private var dialog by mutableStateOf<BridgeDialog?>(null)
 
@@ -88,9 +89,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
+            val status by BridgeService.status.collectAsStateWithLifecycle()
             SkylightTheme {
                 BridgeScreen(
-                    state = ui,
+                    state = ui.copy(status = status),
                     onManage = ::choose,
                     onToken = { dialog = BridgeDialog.Token(config.token()) },
                     onEvents = { dialog = BridgeDialog.Events(events.recent()) },
@@ -119,17 +121,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh() {
-        if (BridgeService.running) starting = false
         val rows = Side.entries.map { side ->
             BoardRowState(side, config.serial(side), boards.find(side) != null)
         }
         ui = BridgeUiState(
             boards = rows,
             address = networkAddress()?.let { "http://$it:${BridgeConfig.PORT}" },
-            running = BridgeService.running,
-            starting = starting,
             startOnBoot = config.startOnBoot,
-            warning = BridgeService.error ?: message
+            warning = message
         )
     }
 
@@ -140,7 +139,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun choose(side: Side) {
-        if (BridgeService.running || starting) {
+        if (BridgeService.status.value.active) {
             message = "Stop the bridge before changing USB assignments."
             refresh()
             return
@@ -210,7 +209,7 @@ class MainActivity : ComponentActivity() {
 
             else -> {
                 config.assign(side, serial)
-                BridgeService.error = null
+                BridgeService.clearFailure()
                 null
             }
         }
@@ -218,35 +217,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleBridge() {
-        if (starting) return
-        startTimeout?.cancel()
+        val status = BridgeService.status.value
+        if (status == BridgeStatus.Starting) return
         message = null
-        BridgeService.error = null
-        val intent = Intent(this, BridgeService::class.java).setAction(BridgeService.ACTION_START)
-        if (BridgeService.running) {
-            stopService(intent)
-        } else if (ui.boards.none { it.connected }) {
+        BridgeService.clearFailure()
+        if (status == BridgeStatus.Running) {
+            stopService(Intent(this, BridgeService::class.java))
+        } else if (Side.entries.none { boards.find(it) != null }) {
             message = "Assign and authorize a board first."
             events.record("Startup skipped: no assigned XIAO with USB access.")
         } else {
-            try {
-                starting = true
-                startService(intent)
-                startTimeout = lifecycleScope.launch {
-                    delay(350L)
-                    starting = false
-                    refresh()
-                }
-            } catch (_: RuntimeException) {
-                starting = false
-                message = "Android could not start the bridge."
-            }
+            BridgeService.requestStart(this)
         }
         refresh()
     }
 
     private fun copyToken(token: String) {
         val clip = ClipData.newPlainText("Skylight Bridge token", token)
+        if (Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         dialog = null
     }

@@ -70,7 +70,9 @@ class BridgeAdminReceiver : BroadcastReceiver() {
     }
 
     private fun checkStopped() {
-        check(!BridgeService.running) { "Stop the bridge before changing USB assignments." }
+        check(!BridgeService.status.value.active) {
+            "Stop the bridge before changing USB assignments."
+        }
     }
 
     private fun status(config: BridgeConfig, boards: XiaoBoards): JSONObject {
@@ -92,13 +94,14 @@ class BridgeAdminReceiver : BroadcastReceiver() {
                     .put("authorized", boards.manager.hasPermission(device))
             )
         }
+        val status = BridgeService.status.value
         return JSONObject()
-            .put("running", BridgeService.running)
+            .put("running", status == BridgeStatus.Running)
             .put("start_on_boot", config.startOnBoot)
             .put("port", BridgeConfig.PORT)
             .put("slots", slots)
             .put("usb", devices)
-            .put("error", BridgeService.error ?: JSONObject.NULL)
+            .put("error", (status as? BridgeStatus.Failed)?.message ?: JSONObject.NULL)
     }
 
     private fun authorize(context: Context, intent: Intent, boards: XiaoBoards): JSONObject {

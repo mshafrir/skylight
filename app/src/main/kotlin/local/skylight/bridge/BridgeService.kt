@@ -6,19 +6,34 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+internal sealed interface BridgeStatus {
+    data object Stopped : BridgeStatus
+    data object Starting : BridgeStatus
+    data object Running : BridgeStatus
+    data class Failed(val message: String) : BridgeStatus
+
+    val active: Boolean
+        get() = this == Starting || this == Running
+}
 
 class BridgeService : Service() {
     private var server: BridgeHttp? = null
@@ -41,7 +56,7 @@ class BridgeService : Service() {
                 "Startup skipped: unknown service action."
             )
         }
-        error = null
+        mutableStatus.value = BridgeStatus.Starting
         val config = BridgeConfig(this)
         val boards = XiaoBoards(this, config)
         val connected = connections(boards)
@@ -91,15 +106,17 @@ class BridgeService : Service() {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SkylightBridge:server")
                 .also { it.acquire() }
-            running = true
+            mutableStatus.value = BridgeStatus.Running
             events.record("Bridge started.")
             watchUsb(boards, connected)
         } catch (_: IOException) {
-            error = "Port ${BridgeConfig.PORT} is unavailable."
+            mutableStatus.value = BridgeStatus.Failed("Port ${BridgeConfig.PORT} is unavailable.")
             events.record("Startup failed: port ${BridgeConfig.PORT} is unavailable.")
             stopSelf(startId)
         } catch (_: RuntimeException) {
-            error = "Android could not start the bridge. Reconnect the USB board and try again."
+            mutableStatus.value = BridgeStatus.Failed(
+                "Android could not start the bridge. Reconnect the USB board and try again."
+            )
             events.record("Startup failed: Android could not start the bridge.")
             stopSelf(startId)
         }
@@ -107,7 +124,7 @@ class BridgeService : Service() {
     }
 
     private fun rejectStart(startId: Int, reason: String, event: String): Int {
-        error = reason
+        mutableStatus.value = BridgeStatus.Failed(reason)
         events.record(event)
         // Complete the foreground-service launch before stopping, even when no USB grant exists.
         val notification = notification("Bridge could not start")
@@ -195,8 +212,8 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         serviceScope.cancel()
-        val wasRunning = running
-        running = false
+        val wasRunning = status.value == BridgeStatus.Running
+        mutableStatus.update { if (it.active) BridgeStatus.Stopped else it }
         server?.close()
         server = null
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -213,9 +230,31 @@ class BridgeService : Service() {
         private const val CHANNEL = "skylight_bridge"
         private const val NOTIFICATION = 8787
 
-        @Volatile internal var running = false
-            private set
+        private val mutableStatus = MutableStateFlow<BridgeStatus>(BridgeStatus.Stopped)
+        internal val status = mutableStatus.asStateFlow()
 
-        @Volatile internal var error: String? = null
+        internal fun clearFailure() {
+            mutableStatus.update { if (it is BridgeStatus.Failed) BridgeStatus.Stopped else it }
+        }
+
+        internal fun requestStart(context: Context) {
+            val previous = status.value
+            if (previous.active ||
+                !mutableStatus.compareAndSet(previous, BridgeStatus.Starting)
+            ) {
+                return
+            }
+            val service = Intent(context, BridgeService::class.java).setAction(ACTION_START)
+            try {
+                checkNotNull(context.startForegroundService(service))
+            } catch (failure: RuntimeException) {
+                val message = "Android could not start the bridge."
+                mutableStatus.value = BridgeStatus.Failed(message)
+                BridgeLog(
+                    context
+                ).record("Startup failed: Android did not accept the service request.")
+                Log.w("SkylightBridge", message, failure)
+            }
+        }
     }
 }
