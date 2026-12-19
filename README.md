@@ -1,5 +1,7 @@
 # Skylight Bridge
 
+<img src="docs/skylight-bridge-icon.png" alt="Skylight Bridge app icon" width="96" height="96">
+
 A Kotlin Android TV app with a Jetpack Compose and TV Material 3 interface that accepts authenticated local HTTP requests and sends them to two
 Seeed XIAO MG24 boards running the Velux firmware. LEFT and RIGHT are bound to the USB
 serial numbers reported by the boards. The app exchanges commands with the existing
