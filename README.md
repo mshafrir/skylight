@@ -10,6 +10,8 @@ firmware over USB at 115200 8N1.
 See [Hardware and deployment](docs/setup.md) for the exact XIAO model, board
 assignments, signal path, and Home Assistant handoff.
 
+![Skylight Bridge on Android TV showing the LEFT and RIGHT USB board slots and bridge controls](docs/skylight-bridge-ui.png)
+
 ## Setup on the TV
 
 1. Install the signed APK and open **Skylight Bridge** from Apps.
