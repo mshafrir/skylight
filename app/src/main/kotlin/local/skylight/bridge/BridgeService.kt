@@ -31,29 +31,35 @@ class BridgeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (server != null) return START_NOT_STICKY
         if (intent?.action != ACTION_START) {
-            error = "Unknown bridge service action."
-            events.record("Startup skipped: unknown service action.")
-            stopSelf(startId)
-            return START_NOT_STICKY
+            return rejectStart(startId, "Unknown bridge service action.", "Startup skipped: unknown service action.")
         }
         error = null
         val config = BridgeConfig(this)
         val boards = XiaoBoards(this, config)
         val connected = connections(boards)
         if (connected.values.none { it }) {
-            error = "Connect and authorize a board before starting."
-            events.record("Startup skipped: no assigned XIAO with USB access.")
-            stopSelf(startId)
-            return START_NOT_STICKY
+            return rejectStart(
+                startId,
+                "Connect and authorize a board before starting.",
+                "Startup skipped: no assigned XIAO with USB access."
+            )
         }
 
         try {
-            val notification = notification()
             if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             } else {
-                startForeground(NOTIFICATION, notification)
+                startForeground(NOTIFICATION, notification())
             }
+        } catch (_: SecurityException) {
+            return rejectStart(
+                startId,
+                "Android refused to start the USB bridge. Reconnect and authorize the board.",
+                "Startup failed: Android refused the USB foreground service."
+            )
+        }
+
+        try {
             val startedAt = SystemClock.elapsedRealtime()
             server = BridgeHttp(BridgeConfig.PORT, config.token(), { health(config, boards, startedAt) }) { side, command ->
                 try {
@@ -78,6 +84,24 @@ class BridgeService : Service() {
             events.record("Startup failed: Android could not start the bridge.")
             stopSelf(startId)
         }
+        return START_NOT_STICKY
+    }
+
+    private fun rejectStart(startId: Int, reason: String, event: String): Int {
+        error = reason
+        events.record(event)
+        // Complete the foreground-service launch before stopping, even when no USB grant exists.
+        val notification = notification("Bridge could not start")
+        when {
+            Build.VERSION.SDK_INT >= 34 -> {
+                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+            }
+            Build.VERSION.SDK_INT >= 29 -> {
+                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            }
+            else -> startForeground(NOTIFICATION, notification)
+        }
+        stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -115,7 +139,7 @@ class BridgeService : Service() {
             .toString()
     }
 
-    private fun notification(): Notification {
+    private fun notification(text: String = "Available to Home Assistant"): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Skylight connection", NotificationManager.IMPORTANCE_LOW)
         )
@@ -126,7 +150,7 @@ class BridgeService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_bridge)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("Available to Home Assistant")
+            .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .build()

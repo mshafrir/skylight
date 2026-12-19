@@ -115,10 +115,18 @@ internal class BridgeHttp(
         synchronized(clients) {
             if (closed) return
             closed = true
-            runCatching { listener.close() }
-            clients.forEach { runCatching { it.close() } }
+            closeQuietly(listener)
+            clients.forEach(::closeQuietly)
             clients.clear()
             workers.shutdownNow()
+        }
+    }
+
+    private fun closeQuietly(connection: Closeable) {
+        try {
+            connection.close()
+        } catch (_: IOException) {
+            // The connection is already being discarded.
         }
     }
 

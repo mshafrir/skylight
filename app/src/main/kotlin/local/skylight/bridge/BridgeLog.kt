@@ -1,6 +1,7 @@
 package local.skylight.bridge
 
 import android.content.Context
+import androidx.core.content.edit
 import java.time.Instant
 
 internal class BridgeLog(context: Context) {
@@ -29,11 +30,10 @@ internal class BridgeLog(context: Context) {
             return@synchronized
         }
         val updated = (listOf(Event(now, message)) + entries).take(60)
-        val editor = preferences.edit().putString("events", updated.joinToString("\n") {
-            "${it.time.toEpochMilli()}\t${it.message}"
-        })
-        if (usbError) editor.putString("last_usb_error", message)
-        editor.apply()
+        preferences.edit {
+            putString("events", updated.joinToString("\n") { "${it.time.toEpochMilli()}\t${it.message}" })
+            if (usbError) putString("last_usb_error", message)
+        }
     }
 
     private companion object {

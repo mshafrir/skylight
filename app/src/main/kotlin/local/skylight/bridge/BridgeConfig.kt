@@ -2,6 +2,7 @@ package local.skylight.bridge
 
 import android.content.Context
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.SecureRandom
 
 internal enum class Side(val route: String, val label: String) {
@@ -17,14 +18,14 @@ internal class BridgeConfig(context: Context) {
     var startOnBoot: Boolean
         get() = preferences.getBoolean("start_on_boot", false)
         set(enabled) {
-            preferences.edit().putBoolean("start_on_boot", enabled).apply()
+            preferences.edit { putBoolean("start_on_boot", enabled) }
         }
 
     fun token(): String = synchronized(tokenLock) {
         preferences.getString("token", null) ?: ByteArray(18).let { bytes ->
             SecureRandom().nextBytes(bytes)
             Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                .also { preferences.edit().putString("token", it).apply() }
+                .also { token -> preferences.edit { putString("token", token) } }
         }
     }
 
@@ -41,9 +42,9 @@ internal class BridgeConfig(context: Context) {
         require(activeSerials.toSet().size == activeSerials.size) {
             "A USB serial number cannot be assigned to both sides."
         }
-        val editor = preferences.edit()
-        changes.forEach { (side, serial) -> editor.putString("board.${side.route}", serial) }
-        editor.apply()
+        preferences.edit {
+            changes.forEach { (side, serial) -> putString("board.${side.route}", serial) }
+        }
     }
 
     companion object {

@@ -181,22 +181,43 @@ internal fun BridgeScreen(
                         } else {
                             Modifier.focusRequester(second).focusProperties { up = first; down = start }
                         }
-                        BoardRow(board, compact, focus) { onManage(board.side) }
+                        BoardRow(board, compact) {
+                            val label = if (board.serial == null) "Assign USB" else "Manage USB"
+                            BridgeButton(
+                                label,
+                                focus.width(124.dp).semantics { contentDescription = board.side.label }
+                            ) { onManage(board.side) }
+                        }
                     }
                 }
             }
 
             val tokenFocus = Modifier.focusRequester(token).focusProperties { right = start; up = second; down = events }
             val startFocus = Modifier.focusRequester(start).focusProperties { left = token; up = second; down = boot }
+            val actions: @Composable () -> Unit = {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BridgeButton("Access token", tokenFocus, onClick = onToken)
+                    BridgeButton(
+                        when {
+                            state.running -> "Stop bridge"
+                            state.starting -> "Starting…"
+                            else -> "Start bridge"
+                        },
+                        startFocus,
+                        primary = true,
+                        onClick = onToggle
+                    )
+                }
+            }
             if (compact) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     BridgeAddress(state.address)
-                    BridgeActions(state, tokenFocus, startFocus, onToken, onToggle)
+                    actions()
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { BridgeAddress(state.address) }
-                    BridgeActions(state, tokenFocus, startFocus, onToken, onToggle)
+                    actions()
                 }
             }
 
@@ -250,7 +271,7 @@ private fun BridgeStateBadge(running: Boolean) {
 }
 
 @Composable
-private fun BoardRow(board: BoardRowState, compact: Boolean, focus: Modifier, onClick: () -> Unit) {
+private fun BoardRow(board: BoardRowState, compact: Boolean, action: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(horizontal = 22.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -279,9 +300,7 @@ private fun BoardRow(board: BoardRowState, compact: Boolean, focus: Modifier, on
                 modifier = Modifier.width(112.dp).background(Background, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp))
         }
-        val action = if (board.serial == null) "Assign USB" else "Manage USB"
-        BridgeButton(action, modifier = focus.width(124.dp).semantics { contentDescription = board.side.label },
-            onClick = onClick)
+        action()
     }
 }
 
@@ -291,29 +310,6 @@ private fun BridgeAddress(address: String?) {
         Text("Bridge address", color = Muted, style = MaterialTheme.typography.labelMedium)
         Text(address ?: "Network unavailable", color = Ink, fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.titleSmall)
-    }
-}
-
-@Composable
-private fun BridgeActions(
-    state: BridgeUiState,
-    tokenFocus: Modifier,
-    startFocus: Modifier,
-    onToken: () -> Unit,
-    onToggle: () -> Unit
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BridgeButton("Access token", tokenFocus, onClick = onToken)
-        BridgeButton(
-            when {
-                state.running -> "Stop bridge"
-                state.starting -> "Starting…"
-                else -> "Start bridge"
-            },
-            startFocus,
-            primary = true,
-            onClick = onToggle
-        )
     }
 }
 

@@ -70,7 +70,7 @@ tokens or board serial numbers.
 
 ## Build and test
 
-Use Java 17 or newer and Android SDK 36.
+Use Java 17 or newer and Android SDK 37.1.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
