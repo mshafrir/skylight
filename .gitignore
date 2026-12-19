@@ -1,0 +1,9 @@
+.gradle/
+**/build/
+local.properties
+dist/
+.kotlin/
+.env
+*.jks
+*.keystore
+secrets.yaml

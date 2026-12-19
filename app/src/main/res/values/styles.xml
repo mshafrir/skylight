@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Skylight Bridge</string>
+    <style name="BridgeTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101916</item>
+        <item name="android:colorAccent">#D7F695</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>

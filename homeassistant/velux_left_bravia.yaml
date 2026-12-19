@@ -1,0 +1,70 @@
+rest:
+  - resource: "http://bravia.example.invalid:8787/left/status"
+    headers:
+      Authorization: !secret velux_bravia_authorization
+    scan_interval: 300
+    timeout: 10
+    sensor:
+      - name: "Velux Left Skylight Position"
+        unique_id: velux_left_bravia_position
+        unit_of_measurement: "%"
+        value_template: >-
+          {{ value_json.position if value_json is defined and
+             value_json.paired | default(false) else none }}
+
+rest_command:
+  velux_left_bravia_motion:
+    url: "http://bravia.example.invalid:8787/left/{{ endpoint }}"
+    method: POST
+    headers:
+      Authorization: !secret velux_bravia_authorization
+    timeout: 10
+
+template:
+  - cover:
+      - name: "Velux Left Skylight"
+        default_entity_id: cover.velux_left_skylight
+        unique_id: velux_left_bravia_cover
+        device_class: window
+        availability: "{{ states('sensor.velux_left_skylight_position') | is_number }}"
+        position: "{{ states('sensor.velux_left_skylight_position') | int(default=none) }}"
+        open_cover:
+          - action: rest_command.velux_left_bravia_motion
+            data:
+              endpoint: open
+            response_variable: bridge
+          - condition: template
+            value_template: "{{ bridge.status == 200 }}"
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.velux_left_skylight_position
+        close_cover:
+          - action: rest_command.velux_left_bravia_motion
+            data:
+              endpoint: close
+            response_variable: bridge
+          - condition: template
+            value_template: "{{ bridge.status == 200 }}"
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.velux_left_skylight_position
+        stop_cover:
+          - action: rest_command.velux_left_bravia_motion
+            data:
+              endpoint: stop
+            response_variable: bridge
+          - condition: template
+            value_template: "{{ bridge.status == 200 }}"
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.velux_left_skylight_position
+        set_cover_position:
+          - action: rest_command.velux_left_bravia_motion
+            data:
+              endpoint: "position/{{ position | int }}"
+            response_variable: bridge
+          - condition: template
+            value_template: "{{ bridge.status == 200 }}"
+          - action: homeassistant.update_entity
+            target:
+              entity_id: sensor.velux_left_skylight_position
