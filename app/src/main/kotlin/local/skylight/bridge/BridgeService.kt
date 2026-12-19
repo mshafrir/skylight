@@ -9,18 +9,21 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import androidx.core.os.postDelayed
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 class BridgeService : Service() {
     private var server: BridgeHttp? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val handler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(Dispatchers.Main.immediate)
     private lateinit var events: BridgeLog
 
     override fun onCreate() {
@@ -134,16 +137,20 @@ class BridgeService : Service() {
     private fun connections(boards: XiaoBoards) =
         Side.entries.associateWith { boards.find(it) != null }
 
-    private fun watchUsb(boards: XiaoBoards, previous: Map<Side, Boolean>) {
-        handler.postDelayed(5_000L) {
-            val connected = connections(boards)
-            for ((side, online) in connected) {
-                if (previous[side] != online) {
-                    val usbStatus = if (online) "connected" else "unavailable"
-                    events.record("${side.label} USB $usbStatus.", usbError = !online)
+    private fun watchUsb(boards: XiaoBoards, initialConnections: Map<Side, Boolean>) {
+        serviceScope.launch {
+            var previous = initialConnections
+            while (isActive) {
+                delay(5_000L)
+                val connected = connections(boards)
+                for ((side, online) in connected) {
+                    if (previous[side] != online) {
+                        val usbStatus = if (online) "connected" else "unavailable"
+                        events.record("${side.label} USB $usbStatus.", usbError = !online)
+                    }
                 }
+                previous = connected
             }
-            watchUsb(boards, connected)
         }
     }
 
@@ -187,7 +194,7 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
+        serviceScope.cancel()
         val wasRunning = running
         running = false
         server?.close()

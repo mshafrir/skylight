@@ -11,8 +11,6 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -21,11 +19,16 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.getSystemService
-import androidx.core.os.postDelayed
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import java.net.Inet4Address
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val handler = Handler(Looper.getMainLooper())
     private lateinit var config: BridgeConfig
     private lateinit var events: BridgeLog
     private lateinit var boards: XiaoBoards
@@ -33,15 +36,10 @@ class MainActivity : ComponentActivity() {
     private var pendingDeviceId: Int? = null
     private var message: String? = null
     private var starting = false
+    private var startTimeout: Job? = null
     private var ui by mutableStateOf(BridgeUiState())
     private var dialog by mutableStateOf<BridgeDialog?>(null)
 
-    private val refreshTimer = object : Runnable {
-        override fun run() {
-            refresh()
-            handler.postDelayed(this, 1300)
-        }
-    }
     private val permissionResult = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val side = pendingSide ?: return
@@ -81,6 +79,14 @@ class MainActivity : ComponentActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         refresh()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    refresh()
+                    delay(1_300L)
+                }
+            }
+        }
         setContent {
             SkylightTheme {
                 BridgeScreen(
@@ -107,19 +113,8 @@ class MainActivity : ComponentActivity() {
         pendingDeviceId?.let { outState.putInt("usb_id", it) }
     }
 
-    override fun onStart() {
-        super.onStart()
-        handler.post(refreshTimer)
-    }
-
-    override fun onStop() {
-        handler.removeCallbacks(refreshTimer)
-        super.onStop()
-    }
-
     override fun onDestroy() {
         unregisterReceiver(permissionResult)
-        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -224,6 +219,7 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleBridge() {
         if (starting) return
+        startTimeout?.cancel()
         message = null
         BridgeService.error = null
         val intent = Intent(this, BridgeService::class.java).setAction(BridgeService.ACTION_START)
@@ -236,16 +232,17 @@ class MainActivity : ComponentActivity() {
             try {
                 starting = true
                 startService(intent)
+                startTimeout = lifecycleScope.launch {
+                    delay(350L)
+                    starting = false
+                    refresh()
+                }
             } catch (_: RuntimeException) {
                 starting = false
                 message = "Android could not start the bridge."
             }
         }
         refresh()
-        handler.postDelayed(350) {
-            starting = false
-            refresh()
-        }
     }
 
     private fun copyToken(token: String) {
