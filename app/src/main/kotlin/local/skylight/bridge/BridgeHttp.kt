@@ -22,7 +22,10 @@ internal class BridgeHttp(
     private val trustedClient: () -> InetAddress?,
     private val health: () -> BridgeHealth,
     socketFactory: ServerSocketFactory = ServerSocketFactory.getDefault(),
-    private val send: (Side, String) -> SkylightReply
+    private val sendPrinterStatus: (
+        PrinterLightStatus
+    ) -> Unit = { throw Failure(503, "board_unavailable") },
+    private val send: (BoardSlot, String) -> SkylightReply
 ) : Closeable {
     class Failure(val status: Int, val code: String) : Exception()
 
@@ -107,13 +110,18 @@ internal class BridgeHttp(
                     }
                     return
                 }
-                val route = ROUTE.matchEntire(request[1])
+                val path = request[1]
+                if (path.startsWith(PRINTER_STATUS_PATH)) {
+                    handlePrinterStatus(socket, request[0], path.removePrefix(PRINTER_STATUS_PATH))
+                    return
+                }
+                val route = ROUTE.matchEntire(path)
                 if (route == null) {
                     reply(socket, 404, "unknown_endpoint")
                     return
                 }
                 val (sideName, action, position) = route.destructured
-                val side = if (sideName == "left") Side.LEFT else Side.RIGHT
+                val side = if (sideName == "left") BoardSlot.LEFT else BoardSlot.RIGHT
                 val method = if (action == "status") "GET" else "POST"
                 if (request[0] != method) {
                     reply(socket, 405, "method_not_allowed")
@@ -131,6 +139,22 @@ internal class BridgeHttp(
             // A closed or timed-out client has no response channel.
         } finally {
             synchronized(clients) { clients -= socket }
+        }
+    }
+
+    private fun handlePrinterStatus(socket: Socket, method: String, route: String) {
+        val status = PrinterLightStatus.entries.find { it.route == route }
+        if (status == null) {
+            reply(socket, 404, "unknown_endpoint")
+        } else if (method != "POST") {
+            reply(socket, 405, "method_not_allowed")
+        } else {
+            try {
+                sendPrinterStatus(status)
+                respond(socket, 204, "")
+            } catch (failure: Failure) {
+                reply(socket, failure.status, failure.code)
+            }
         }
     }
 
@@ -174,6 +198,7 @@ internal class BridgeHttp(
     private fun respond(socket: Socket, status: Int, json: String) {
         val reason = when (status) {
             200 -> "OK"
+            204 -> "No Content"
             400 -> "Bad Request"
             401 -> "Unauthorized"
             403 -> "Forbidden"
@@ -185,8 +210,13 @@ internal class BridgeHttp(
             else -> "Error"
         }
         val body = json.toByteArray(Charsets.UTF_8)
-        val header = "HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\n" +
-            "Content-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        val contentHeaders = if (status == 204) {
+            ""
+        } else {
+            "Content-Type: application/json\r\nContent-Length: ${body.size}\r\n"
+        }
+        val header = "HTTP/1.1 $status $reason\r\n$contentHeaders" +
+            "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         socket.getOutputStream().apply {
             write(header.toByteArray(Charsets.US_ASCII))
             write(body)
@@ -196,6 +226,7 @@ internal class BridgeHttp(
 
     companion object {
         private const val INPUT_TIMEOUT_MS = 2500
+        private const val PRINTER_STATUS_PATH = "/printer/status/"
         private val HTTP_VERSIONS = setOf("HTTP/1.0", "HTTP/1.1")
         private val ROUTE =
             Regex("^/(left|right)/(status|open|stop|close|position/(100|[1-9]?[0-9]))$")

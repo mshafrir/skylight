@@ -1,0 +1,43 @@
+rest_command:
+  skylight_printer_status:
+    url: !secret skylight_printer_status_url
+    method: POST
+    headers:
+      Authorization: !secret skylight_printer_authorization
+    timeout: 3
+
+automation:
+  - id: skylight_bambu_a1_status_light
+    alias: Send Bambu A1 status to the printer light
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.a1_print_status
+          - binary_sensor.a1_print_error
+          - binary_sensor.a1_online
+        to: null
+      - trigger: time_pattern
+        seconds: "/5"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: rest_command.skylight_printer_status
+        data:
+          light_state: >-
+            {%- set status = states('sensor.a1_print_status') | lower -%}
+            {%- if is_state('binary_sensor.a1_online', 'off') or status == 'offline' -%}
+              unknown
+            {%- elif is_state('binary_sensor.a1_print_error', 'on') or status in ['failed', 'error'] -%}
+              error
+            {%- elif status in ['slicing', 'init', 'prepare', 'running', 'printing'] -%}
+              active
+            {%- elif status in ['pause', 'paused'] -%}
+              paused
+            {%- elif status in ['finish', 'finished', 'completed'] -%}
+              finished
+            {%- elif status == 'idle' -%}
+              idle
+            {%- else -%}
+              unknown
+            {%- endif -%}

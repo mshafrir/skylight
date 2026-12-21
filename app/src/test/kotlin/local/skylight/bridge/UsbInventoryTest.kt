@@ -1,45 +1,65 @@
 package local.skylight.bridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class UsbInventoryTest {
-    private val assignments = mapOf(Side.LEFT to "LEFT-XIAO", Side.RIGHT to "RIGHT-XIAO")
+    private val assignments = mapOf(BoardSlot.LEFT to "LEFT-XIAO", BoardSlot.RIGHT to "RIGHT-XIAO")
 
     @Test
-    fun matchesBothAssignedBoardsBySerialRegardlessOfUsbOrder() {
-        val inventory = UsbInventory(listOf("RIGHT-XIAO", "SPARE-XIAO", "LEFT-XIAO"))
+    fun listsEveryUsbDeviceAndMatchesRolesBySerialRegardlessOfUsbOrder() {
+        val right = AttachedXiao(1, "RIGHT-XIAO")
+        val printer = AttachedXiao(2, "PRINTER-XIAO")
+        val spare = AttachedXiao(3, "SPARE-XIAO")
+        val left = AttachedXiao(4, "LEFT-XIAO")
+        val inventory = UsbInventory(listOf(right, printer, spare, left))
 
         assertEquals(
             listOf(
-                BoardRowState(Side.LEFT, "LEFT-XIAO", connected = true),
-                BoardRowState(Side.RIGHT, "RIGHT-XIAO", connected = true)
+                BoardRowState(right.serial, BoardSlot.RIGHT, right),
+                BoardRowState(printer.serial, BoardSlot.PRINTER, printer),
+                BoardRowState(spare.serial, device = spare),
+                BoardRowState(left.serial, BoardSlot.LEFT, left)
             ),
-            inventory.rows(assignments::get)
+            inventory.rows(assignments + (BoardSlot.PRINTER to "PRINTER-XIAO"))
         )
     }
 
     @Test
-    fun treatsADuplicateSerialAsAmbiguousWithoutAffectingTheOtherSide() {
-        val inventory = UsbInventory(listOf("LEFT-XIAO", "RIGHT-XIAO", "LEFT-XIAO"))
+    fun duplicateSerialsAreVisibleButCannotTakeOnARole() {
+        val left = AttachedXiao(1, "LEFT-XIAO")
+        val right = AttachedXiao(2, "RIGHT-XIAO")
+        val duplicate = AttachedXiao(3, "LEFT-XIAO")
+        val rows = UsbInventory(listOf(left, right, duplicate)).rows(assignments)
 
         assertEquals(
             listOf(
-                BoardRowState(Side.LEFT, "LEFT-XIAO", connected = false),
-                BoardRowState(Side.RIGHT, "RIGHT-XIAO", connected = true)
+                BoardRowState(left.serial, device = left, ambiguous = true),
+                BoardRowState(right.serial, BoardSlot.RIGHT, right),
+                BoardRowState(duplicate.serial, device = duplicate, ambiguous = true),
+                BoardRowState(left.serial, BoardSlot.LEFT)
             ),
-            inventory.rows(assignments::get)
+            rows
         )
+        assertFalse(rows.first().canAssign)
     }
 
     @Test
-    fun neverSubstitutesAnUnassignedBoardForAMissingBoard() {
-        val inventory = UsbInventory(listOf("SPARE-XIAO"))
-        val leftOnly = mapOf(Side.LEFT to "LEFT-XIAO")
+    fun showsUnauthorizedAndUnidentifiedDevicesAlongsideASavedAssignment() {
+        val unauthorized = AttachedXiao(5, null, hasPermission = false)
+        val unidentified = AttachedXiao(6, null)
+        val rows = UsbInventory(listOf(unauthorized, unidentified))
+            .rows(mapOf(BoardSlot.LEFT to "LEFT-XIAO"))
 
         assertEquals(
-            listOf(BoardRowState(Side.LEFT, "LEFT-XIAO"), BoardRowState(Side.RIGHT)),
-            inventory.rows(leftOnly::get)
+            listOf(
+                BoardRowState(device = unauthorized),
+                BoardRowState(device = unidentified),
+                BoardRowState("LEFT-XIAO", BoardSlot.LEFT)
+            ),
+            rows
         )
+        assertFalse(rows[1].hasAction)
     }
 }

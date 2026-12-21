@@ -32,7 +32,7 @@ class BridgeAdminReceiver : BroadcastReceiver() {
 
                 "configure" -> {
                     checkStopped()
-                    val changes = Side.entries.mapNotNull { side ->
+                    val changes = BoardSlot.entries.mapNotNull { side ->
                         intent.getStringExtra(side.route)?.let { serial ->
                             require(SERIAL_PATTERN.matches(serial)) {
                                 "Invalid USB serial number for ${side.route}."
@@ -40,17 +40,19 @@ class BridgeAdminReceiver : BroadcastReceiver() {
                             side to serial
                         }
                     }.toMap()
-                    require(changes.isNotEmpty()) { "Provide a left or right USB serial number." }
+                    require(changes.isNotEmpty()) {
+                        "Provide a left, right, or printer USB serial number."
+                    }
                     config.updateAssignments(changes)
                     status(config, boards, tls)
                 }
 
                 "unassign" -> {
                     checkStopped()
-                    val side = Side.entries.singleOrNull {
+                    val side = BoardSlot.entries.singleOrNull {
                         it.route == intent.getStringExtra("side")
                     }
-                    requireNotNull(side) { "Choose side left or right." }
+                    requireNotNull(side) { "Choose left, right, or printer." }
                     config.assign(side, null)
                     status(config, boards, tls)
                 }
@@ -122,7 +124,7 @@ class BridgeAdminReceiver : BroadcastReceiver() {
     }
 
     private fun status(config: BridgeConfig, boards: XiaoBoards, tls: BridgeTls): String {
-        val slots = Side.entries.associate { side ->
+        val slots = BoardSlot.entries.associate { side ->
             side.route to AdminSlot(config.serial(side), boards.find(side) != null)
         }
         val devices = boards.devices().map { device ->

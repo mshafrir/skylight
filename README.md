@@ -3,24 +3,28 @@
 <img src="docs/skylight-bridge-icon.png" alt="Skylight Bridge app icon" width="96" height="96">
 
 A Kotlin Android TV app with a Jetpack Compose and TV Material 3 interface that accepts authenticated local HTTP or HTTPS requests and sends them to two
-Seeed XIAO MG24 boards running the Velux firmware. LEFT and RIGHT are bound to the USB
-serial numbers reported by the boards. The app exchanges commands with the existing
-firmware over USB at 115200 8N1.
+Seeed XIAO MG24 boards running the Velux firmware. Assign each connected board a role
+in the TV app. Assignments are saved by USB serial number. The app exchanges commands with the existing
+firmware over USB at 115200 8N1. An optional third XIAO displays Bambu A1 print status
+on its onboard LED.
 
 See [Hardware and deployment](docs/setup.md) for the exact XIAO model, board
 assignments, signal path, and Home Assistant handoff.
 
-![Skylight Bridge on Android TV showing the LEFT and RIGHT USB board slots and bridge controls](docs/skylight-bridge-ui.png)
-
 ## Setup on the TV
 
 1. Install the signed APK and open **Skylight Bridge** from Apps.
-2. Connect only the LEFT board. Select **Assign USB** on LEFT, select the board and allow
-   USB access. Verify LEFT shows **Connected**.
-3. Plug in RIGHT and select its serial number under RIGHT. Allow USB access when prompted.
-   RIGHT must already be paired with its skylight before it can send motion commands.
+2. Plug in your boards. Under **Connected XIAOs**, select **Authorize USB** on each
+   board that needs permission. Android reveals its serial number after approval.
+3. Select **Assign role** on each board and choose **Left skylight**, **Right skylight**,
+   or **Printer light**. A skylight board must be paired with its skylight before it
+   can send motion commands.
 4. Select **Start bridge**. Note the bridge address and use **Access token** to view the
    credential. Keep the token private.
+
+Use **Manage role** to change or remove an assignment while the bridge is stopped.
+When a board is unplugged, its role stays under **Saved assignments**. It regains
+that role when it reconnects with USB permission, even on a different port.
 
 The bridge uses a foreground service. Turn on **Start on boot** if you want the bridge
 to start after a TV reboot. It starts only if Android can see at least one assigned
@@ -29,7 +33,7 @@ open the app to authorize it and select **Start bridge**. Boot startup only star
 listener. The TV's standby policy determines whether USB and Wi-Fi stay
 available with the screen off.
 
-Open **Manage USB → Check firmware version** for an assigned board to read its
+Open **Manage role → Check firmware version** for an assigned skylight board to read its
 RAIL version and build timestamp. The check can run while the bridge is active
 and sends no movement commands. The build timestamp describes the firmware
 image on the board, and the RAIL version identifies the radio library.
@@ -59,6 +63,7 @@ Home Assistant command and pin each cover to its path.
 | POST | `/{left,right}/stop` | Stop |
 | POST | `/{left,right}/close` | Close |
 | POST | `/{left,right}/position/50` | Request 50% open. Accepts integers 0–100. |
+| POST | `/printer/status/{state}` | Set the printer light to `idle`, `active`, `paused`, `finished`, `error`, or `unknown`. Returns 204 after the XIAO acknowledges it. |
 
 A successful motion response confirms that the board processed the request. Confirm physical
 travel at the skylight during setup. Position is the last target the board sent or heard.
@@ -74,6 +79,41 @@ confirm that the motor can receive radio commands.
 Open **Recent events** on the TV to see up to 60 boot, service, USB availability,
 and command error events. The log survives app restarts and contains no access
 tokens or board serial numbers.
+
+## Bambu A1 status light
+
+1. Flash [the printer light sketch](firmware/A1StatusLight/A1StatusLight.ino) onto a
+   dedicated XIAO MG24 using the Silicon Labs Arduino core with the protocol stack
+   set to **None**. Skip this if the board already runs the A1 status light sketch.
+2. Connect the XIAO to the TV device with a USB data cable. On a Google TV
+   Streamer (4K), connect a compatible USB-C hub with power delivery to the
+   Streamer, then connect its power adapter and the XIAO to the hub.
+3. In Skylight Bridge, stop the bridge if running. Find the XIAO under **Connected XIAOs**,
+   authorize it, and use **Assign role → Printer light**. Select **Start bridge**.
+4. Copy [the Home Assistant package](homeassistant/bambu_a1_light.yaml) into your
+   configured packages directory. Replace the three example entity IDs in both
+   the trigger and template with your printer's Print Status, Print Error, and
+   Online entities. Add these entries to Home Assistant's `secrets.yaml` using the
+   Streamer's bridge address and Skylight access token, then check the configuration
+   and restart Home Assistant.
+
+   ```yaml
+   skylight_printer_status_url: "https://streamer.example.invalid:8788/printer/status/{{ light_state }}"
+   skylight_printer_authorization: "Bearer YOUR_SKYLIGHT_ACCESS_TOKEN"
+   ```
+
+Home Assistant sends updates on state changes and every five seconds. The XIAO
+shows no status after about 14 seconds without an update. The TV's standby settings
+determine whether the bridge can receive heartbeats while the display is off.
+
+| LED pattern | Printer status |
+| --- | --- |
+| Off | Idle |
+| Solid | Preparing or printing |
+| Two short flashes | Paused |
+| One long flash | Finished |
+| Rapid flashing | Print error or failed print |
+| Three short flashes | Offline or no status |
 
 ## Build and test
 
@@ -111,7 +151,7 @@ adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command boot --ez enabled true
 
-# Save two assignments together. Either side may be omitted to keep its current assignment.
+# Save assignments together. Omit any slot to keep its current assignment.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command configure \
   --es left LEFT_USB_SERIAL --es right RIGHT_USB_SERIAL

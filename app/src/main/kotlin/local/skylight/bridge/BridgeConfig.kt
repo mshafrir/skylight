@@ -8,11 +8,10 @@ import androidx.core.content.edit
 import java.net.InetAddress
 import java.security.SecureRandom
 
-internal enum class Side(val route: String, val label: String) {
-    LEFT("left", "LEFT"),
-    RIGHT("right", "RIGHT");
-
-    fun other() = if (this == LEFT) RIGHT else LEFT
+internal enum class BoardSlot(val route: String, val label: String, val roleName: String = label) {
+    LEFT("left", "LEFT", "Left skylight"),
+    RIGHT("right", "RIGHT", "Right skylight"),
+    PRINTER("printer", "Printer light")
 }
 
 internal class BridgeConfig(context: Context) {
@@ -68,18 +67,33 @@ internal class BridgeConfig(context: Context) {
         return InetAddress.getByAddress(parsed.address)
     }
 
-    fun serial(side: Side): String? = preferences.getString("board.${side.route}", null)
+    fun serial(side: BoardSlot): String? = preferences.getString("board.${side.route}", null)
 
-    fun assign(side: Side, serial: String?) {
+    fun assignments(): Map<BoardSlot, String?> = synchronized(assignmentLock) {
+        BoardSlot.entries.associateWith(::serial)
+    }
+
+    fun setRole(usbSerial: String, role: BoardSlot?, expectedOccupant: String? = null) =
+        synchronized(assignmentLock) {
+            require(role == null || serial(role) == expectedOccupant) {
+                "The role changed. Select the board again."
+            }
+            val changes = BoardSlot.entries.filter { serial(it) == usbSerial }
+                .associateWith<BoardSlot, String?> { null }.toMutableMap()
+            if (role != null) changes[role] = usbSerial
+            updateAssignments(changes)
+        }
+
+    fun assign(side: BoardSlot, serial: String?) {
         updateAssignments(mapOf(side to serial))
     }
 
-    fun updateAssignments(changes: Map<Side, String?>) = synchronized(assignmentLock) {
-        val activeSerials = Side.entries.mapNotNull { side ->
+    fun updateAssignments(changes: Map<BoardSlot, String?>) = synchronized(assignmentLock) {
+        val activeSerials = BoardSlot.entries.mapNotNull { side ->
             if (changes.containsKey(side)) changes[side] else serial(side)
         }
         require(activeSerials.toSet().size == activeSerials.size) {
-            "A USB serial number cannot be assigned to both sides."
+            "A USB serial number can only be assigned to one slot."
         }
         preferences.edit {
             changes.forEach { (side, serial) -> putString("board.${side.route}", serial) }

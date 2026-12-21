@@ -11,14 +11,34 @@ import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-internal data class UsbInventory(
-    val authorizedSerials: List<String>,
-    val permissionRequired: Boolean = false
-) {
-    fun rows(assignedSerial: (Side) -> String?): List<BoardRowState> = Side.entries.map { side ->
-        val serial = assignedSerial(side)
-        val connected = authorizedSerials.singleOrNull { it == serial } != null
-        BoardRowState(side, serial, connected)
+internal data class AttachedXiao(
+    val id: Int,
+    val serial: String?,
+    val hasPermission: Boolean = true
+)
+
+internal data class UsbInventory(val devices: List<AttachedXiao>) {
+    fun rows(assignments: Map<BoardSlot, String?>): List<BoardRowState> {
+        val counts = devices.mapNotNull(AttachedXiao::serial).groupingBy { it }.eachCount()
+        val bySerial = assignments.entries.filter { it.value != null }.associate {
+            it.value to
+                it.key
+        }
+        val attached = devices.map { device ->
+            val ambiguous = (counts[device.serial] ?: 0) > 1
+            BoardRowState(
+                device.serial,
+                bySerial[device.serial].takeUnless {
+                    ambiguous
+                },
+                device,
+                ambiguous
+            )
+        }
+        val saved = assignments.mapNotNull { (role, serial) ->
+            serial?.takeIf { counts[it] != 1 }?.let { BoardRowState(it, role) }
+        }
+        return attached + saved
     }
 }
 
@@ -38,40 +58,59 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
         }
     }
 
-    fun find(side: Side): UsbDevice? {
+    fun find(side: BoardSlot): UsbDevice? {
         val assigned = config.serial(side) ?: return null
         return devices().singleOrNull { serial(it) == assigned }
     }
 
-    fun inventory(): UsbInventory {
-        val (authorized, unauthorized) = devices().partition(manager::hasPermission)
-        return UsbInventory(authorized.mapNotNull(::serial), unauthorized.isNotEmpty())
-    }
+    fun inventory(): UsbInventory = UsbInventory(
+        devices().map { device ->
+            AttachedXiao(device.deviceId, serial(device), manager.hasPermission(device))
+        }
+    )
 
-    fun send(side: Side, command: String): SkylightReply = boardLocks.getValue(side).withLock {
+    fun send(side: BoardSlot, command: String): SkylightReply = boardLocks.getValue(side).withLock {
         val action = command.substringBefore(' ')
         exchange(assignedDevice(side), "velux skylight $command", 5_500L) { line ->
             if (line.startsWith('{')) decodeSkylightReply(line, action) else null
         }
     }
 
-    fun firmwareVersion(side: Side): FirmwareVersion {
+    fun firmwareVersion(side: BoardSlot): FirmwareVersion {
         val lock = boardLocks.getValue(side)
         if (!lock.tryLock()) throw BridgeHttp.Failure(503, "board_busy")
         try {
-            return exchange(assignedDevice(side), "getVersion", 1_500L, ::decodeFirmwareVersion)
+            return exchange(
+                assignedDevice(side),
+                "getVersion",
+                1_500L,
+                decode = ::decodeFirmwareVersion
+            )
         } finally {
             lock.unlock()
         }
     }
 
-    private fun assignedDevice(side: Side): UsbDevice =
+    fun sendPrinterStatus(status: PrinterLightStatus) =
+        boardLocks.getValue(BoardSlot.PRINTER).withLock {
+            exchange(
+                assignedDevice(BoardSlot.PRINTER),
+                status.command,
+                800L,
+                lineEnding = "\n"
+            ) { line ->
+                Unit.takeIf { line == status.command }
+            }
+        }
+
+    private fun assignedDevice(side: BoardSlot): UsbDevice =
         find(side) ?: throw BridgeHttp.Failure(503, "board_unavailable")
 
     private fun <T : Any> exchange(
         device: UsbDevice,
         command: String,
         timeoutMillis: Long,
+        lineEnding: String = "\r\n",
         decode: (String) -> T?
     ): T {
         val connection = try {
@@ -91,7 +130,7 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
             val buffer = ByteArray(512)
             val flushAt = SystemClock.elapsedRealtime() + 125
             while (SystemClock.elapsedRealtime() < flushAt) serial.read(buffer, 30)
-            serial.write("$command\r\n".toByteArray(Charsets.US_ASCII), 500)
+            serial.write("$command$lineEnding".toByteArray(Charsets.US_ASCII), 500)
             return receive(serial, buffer, timeoutMillis, decode)
         } catch (_: IOException) {
             throw BridgeHttp.Failure(502, "serial_io_failed")
@@ -133,6 +172,6 @@ internal class XiaoBoards(context: Context, private val config: BridgeConfig) {
 
     private companion object {
         // The activity and foreground service both use these USB ports.
-        val boardLocks = Side.entries.associateWith { ReentrantLock() }
+        val boardLocks = BoardSlot.entries.associateWith { ReentrantLock() }
     }
 }

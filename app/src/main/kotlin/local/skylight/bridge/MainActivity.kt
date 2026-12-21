@@ -37,7 +37,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var config: BridgeConfig
     private lateinit var events: BridgeLog
     private lateinit var boards: XiaoBoards
-    private var pendingSide: Side? = null
     private var pendingDeviceId: Int? = null
     private var message: String? = null
     private var ui by mutableStateOf(BridgeUiState())
@@ -45,7 +44,6 @@ class MainActivity : ComponentActivity() {
 
     private val permissionResult = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val side = pendingSide ?: return
             if (intent.action != PERMISSION_ACTION) return
             val device =
                 IntentCompat.getParcelableExtra(
@@ -55,14 +53,15 @@ class MainActivity : ComponentActivity() {
                 )
                     ?: return
             if (device.deviceId != pendingDeviceId) return
-            pendingSide = null
             pendingDeviceId = null
             if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
-                bind(side, device)
-            } else {
-                message = "USB access was declined."
-                events.record("${side.label} USB access was declined.", usbError = true)
+                message = null
                 refresh()
+                ui.boards.firstOrNull { it.device?.id == device.deviceId && it.canAssign }
+                    ?.let(::choose)
+            } else {
+                showMessage("USB access was declined.")
+                events.record("XIAO USB access was declined.", usbError = true)
             }
         }
     }
@@ -72,9 +71,7 @@ class MainActivity : ComponentActivity() {
         config = BridgeConfig(this)
         events = BridgeLog(this)
         boards = XiaoBoards(this, config)
-        pendingSide =
-            Side.entries.firstOrNull { it.route == savedInstanceState?.getString("usb_side") }
-        pendingDeviceId = pendingSide?.let { savedInstanceState?.getInt("usb_id") }
+        pendingDeviceId = savedInstanceState?.takeIf { it.containsKey("usb_id") }?.getInt("usb_id")
         ContextCompat.registerReceiver(
             this,
             permissionResult,
@@ -118,7 +115,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        pendingSide?.let { outState.putString("usb_side", it.route) }
         pendingDeviceId?.let { outState.putInt("usb_id", it) }
     }
 
@@ -129,11 +125,16 @@ class MainActivity : ComponentActivity() {
 
     private fun refresh() {
         val inventory = boards.inventory()
+        pendingDeviceId?.let { pending ->
+            if (inventory.devices.none { it.id == pending }) {
+                pendingDeviceId = null
+                message = "The USB board disconnected."
+            }
+        }
         ui = BridgeUiState(
-            boards = inventory.rows(config::serial),
+            boards = inventory.rows(config.assignments()),
             address = config.tlsHostname?.let { "https://$it:${BridgeTls.PORT}" }
                 ?: networkAddress()?.let { "http://$it:${BridgeConfig.PORT}" },
-            usbPermissionRequired = inventory.permissionRequired,
             startOnBoot = config.startOnBoot,
             warning = message
         )
@@ -145,47 +146,72 @@ class MainActivity : ComponentActivity() {
             ?.firstNotNullOfOrNull { (it.address as? Inet4Address)?.hostAddress }
     }
 
-    private fun choose(side: Side) {
-        if (pendingSide != null) return
-        val current = config.serial(side)
-        val status = BridgeService.status.value
-        if (status.active) {
-            if (status == BridgeStatus.Running && current != null) {
-                dialog = BridgeDialog.Choose("${side.label} XIAO", listOf(versionOption(side)))
+    private fun choose(row: BoardRowState) {
+        refresh()
+        if (pendingDeviceId != null) return
+        val current = ui.boards.firstOrNull {
+            it.key == row.key && (row.serial == null || it.serial == row.serial)
+        } ?: run {
+            showMessage("The USB board disconnected.")
+            return
+        }
+        val device = current.device
+        if (device?.hasPermission == false) {
+            val attached = boards.devices().singleOrNull { it.deviceId == device.id }
+            if (attached == null) {
+                showMessage("The USB board disconnected.")
             } else {
-                message = "Stop the bridge before changing USB assignments."
-                refresh()
+                authorize(attached)
             }
             return
         }
-        val devices = boards.devices()
-        if (devices.isEmpty() && current == null) {
-            message = "No XIAO found. Connect a board with a USB data cable."
-            refresh()
+
+        val serial = current.serial ?: return
+        val role = current.role
+        val canCheckFirmware = current.canAssign && role != null && role != BoardSlot.PRINTER
+        if (BridgeService.status.value.active) {
+            if (canCheckFirmware && BridgeService.status.value == BridgeStatus.Running) {
+                dialog =
+                    BridgeDialog.Choose("${role.roleName} · $serial", listOf(versionOption(role)))
+            } else {
+                showMessage("Stop the bridge before changing USB assignments.")
+            }
             return
         }
 
         val options = buildList {
-            devices.mapTo(this) { device ->
-                val label = boards.serial(device)?.let { "XIAO  ·  $it" }
-                    ?: "Authorize XIAO on USB device ${device.deviceId}"
-                BridgeDialog.Option(label) { authorize(side, device) }
-            }
-            if (current != null) {
-                add(versionOption(side))
-                add(
-                    BridgeDialog.Option("Forget $current") {
-                        config.assign(side, null)
-                        message = null
-                        refresh()
+            if (current.canAssign) {
+                val assignments = config.assignments()
+                BoardSlot.entries.filter { it != role }.mapTo(this) { target ->
+                    val occupant = assignments[target]
+                    val label = occupant?.let {
+                        "Replace ${target.roleName} · $occupant"
+                    } ?: target.roleName
+                    BridgeDialog.Option(label) {
+                        if (occupant == null) {
+                            saveRole(current, target, null)
+                        } else {
+                            dialog = BridgeDialog.Choose(
+                                "Replace ${target.roleName}?",
+                                listOf(
+                                    BridgeDialog.Option("Assign $serial in place of $occupant") {
+                                        saveRole(current, target, occupant)
+                                    }
+                                )
+                            )
+                        }
                     }
-                )
+                }
+            }
+            if (role != null) {
+                add(BridgeDialog.Option("Unassign") { saveRole(current, null, null) })
+                if (canCheckFirmware) add(versionOption(role))
             }
         }
-        dialog = BridgeDialog.Choose("Assign ${side.label}", options)
+        if (options.isNotEmpty()) dialog = BridgeDialog.Choose("XIAO · $serial", options)
     }
 
-    private fun versionOption(side: Side) = BridgeDialog.Option("Check firmware version") {
+    private fun versionOption(side: BoardSlot) = BridgeDialog.Option("Check firmware version") {
         val pending = BridgeDialog.Firmware(side)
         dialog = pending
         lifecycleScope.launch {
@@ -213,45 +239,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun authorize(side: Side, device: UsbDevice) {
-        if (boards.manager.hasPermission(device)) {
-            bind(side, device)
-        } else {
-            pendingSide = side
-            pendingDeviceId = device.deviceId
-            val intent = Intent(PERMISSION_ACTION).setPackage(packageName)
-            val result = PendingIntent.getBroadcast(
-                this,
-                device.deviceId,
-                intent,
-                PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
-            )
-            try {
-                boards.manager.requestPermission(device, result)
-            } catch (_: IllegalArgumentException) {
-                pendingSide = null
-                pendingDeviceId = null
-                message = "The USB board disconnected. Plug it back in to try again."
-                refresh()
-            }
+    private fun authorize(device: UsbDevice) {
+        pendingDeviceId = device.deviceId
+        val intent = Intent(PERMISSION_ACTION).setPackage(packageName)
+        val result = PendingIntent.getBroadcast(
+            this,
+            device.deviceId,
+            intent,
+            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        try {
+            boards.manager.requestPermission(device, result)
+        } catch (_: IllegalArgumentException) {
+            pendingDeviceId = null
+            showMessage("The USB board disconnected. Plug it back in to try again.")
         }
     }
 
-    private fun bind(side: Side, device: UsbDevice) {
-        val serial = boards.serial(device)
-        message = when {
-            serial == null -> "The board did not provide a USB serial number."
-
-            serial == config.serial(
-                side.other()
-            ) -> "This board is already assigned to ${side.other().label}."
-
-            else -> {
-                config.assign(side, serial)
-                BridgeService.clearFailure()
-                null
+    private fun saveRole(row: BoardRowState, role: BoardSlot?, expectedOccupant: String?) {
+        val serial = row.serial ?: return
+        if (BridgeService.status.value.active) {
+            showMessage("Stop the bridge before changing USB assignments.")
+            return
+        }
+        if (role != null) {
+            val connected = boards.inventory().rows(config.assignments()).any {
+                it.key == row.key && it.serial == serial && it.canAssign
+            }
+            if (!connected) {
+                showMessage("Reconnect and authorize the selected XIAO to assign it.")
+                return
             }
         }
+        try {
+            config.setRole(serial, role, expectedOccupant)
+            BridgeService.clearFailure()
+            showMessage(null)
+        } catch (failure: IllegalArgumentException) {
+            showMessage(failure.message)
+        }
+    }
+
+    private fun showMessage(text: String?) {
+        message = text
         refresh()
     }
 
@@ -262,7 +292,7 @@ class MainActivity : ComponentActivity() {
         BridgeService.clearFailure()
         if (status == BridgeStatus.Running) {
             stopService(Intent(this, BridgeService::class.java))
-        } else if (Side.entries.none { boards.find(it) != null }) {
+        } else if (BoardSlot.entries.none { boards.find(it) != null }) {
             message = "Assign and authorize a board first."
             events.record("Startup skipped: no assigned XIAO with USB access.")
         } else {

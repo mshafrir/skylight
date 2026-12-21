@@ -26,12 +26,12 @@ class BridgeHttpTest {
 
     @Test
     fun routesAuthorizedCommandsAndPreservesDeviceErrors() {
-        val calls = CopyOnWriteArrayList<Pair<Side, String>>()
+        val calls = CopyOnWriteArrayList<Pair<BoardSlot, String>>()
         BridgeHttp(0, { "test-token" }, { null }, health = { bridgeHealth }) { side, command ->
             calls.add(side to command)
             when (side to command) {
-                Side.RIGHT to "status" -> throw BridgeHttp.Failure(503, "board_unavailable")
-                Side.LEFT to "open" -> throw BridgeHttp.Failure(504, "board_response_timeout")
+                BoardSlot.RIGHT to "status" -> throw BridgeHttp.Failure(503, "board_unavailable")
+                BoardSlot.LEFT to "open" -> throw BridgeHttp.Failure(504, "board_response_timeout")
             }
             skylight
         }.use { server ->
@@ -80,15 +80,57 @@ class BridgeHttpTest {
             assertEquals(200, request(port, "/left/close", "POST").statusCode())
             assertEquals(
                 listOf(
-                    Side.LEFT to "status",
-                    Side.RIGHT to "status",
-                    Side.LEFT to "open",
-                    Side.RIGHT to "pos 100",
-                    Side.LEFT to "pos 0",
-                    Side.LEFT to "stop",
-                    Side.LEFT to "close"
+                    BoardSlot.LEFT to "status",
+                    BoardSlot.RIGHT to "status",
+                    BoardSlot.LEFT to "open",
+                    BoardSlot.RIGHT to "pos 100",
+                    BoardSlot.LEFT to "pos 0",
+                    BoardSlot.LEFT to "stop",
+                    BoardSlot.LEFT to "close"
                 ),
                 calls
+            )
+        }
+    }
+
+    @Test
+    fun sendsOnlyAuthorizedPrinterStatusesToThePrinterBoard() {
+        val states = CopyOnWriteArrayList<String>()
+        BridgeHttp(
+            0,
+            { "test-token" },
+            { null },
+            health = { bridgeHealth },
+            sendPrinterStatus = { status ->
+                if (status ==
+                    PrinterLightStatus.UNKNOWN
+                ) {
+                    throw BridgeHttp.Failure(504, "board_response_timeout")
+                }
+                states += status.command
+            }
+        ) { _, _ ->
+            error("Printer status must not use the skylight command handler")
+        }.use { server ->
+            val port = server.port
+            assertEquals(401, request(port, "/printer/status/idle", "POST", null).statusCode())
+            assertEquals(405, request(port, "/printer/status/active", "GET").statusCode())
+            assertEquals(404, request(port, "/printer/status/running", "POST").statusCode())
+            assertEquals(404, request(port, "/printer/open", "POST").statusCode())
+            assertTrue(states.isEmpty())
+
+            for (state in listOf("idle", "active", "paused", "finished", "error")) {
+                val response = request(port, "/printer/status/$state", "POST")
+                assertEquals(204, response.statusCode())
+                assertEquals("", response.body())
+            }
+            assertEquals(listOf("I", "A", "P", "F", "E"), states)
+            assertEquals("U", PrinterLightStatus.UNKNOWN.command)
+            val timeout = request(port, "/printer/status/unknown", "POST")
+            assertEquals(504, timeout.statusCode())
+            assertEquals(
+                BridgeError("board_response_timeout"),
+                Json.decodeFromString<BridgeError>(timeout.body())
             )
         }
     }

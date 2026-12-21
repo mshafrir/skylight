@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -143,16 +144,20 @@ private val SkylightColors = darkColorScheme(
 )
 
 internal data class BoardRowState(
-    val side: Side,
     val serial: String? = null,
-    val connected: Boolean = false
-)
+    val role: BoardSlot? = null,
+    val device: AttachedXiao? = null,
+    val ambiguous: Boolean = false
+) {
+    val key: String get() = device?.let { "usb:${it.id}" } ?: "saved:$serial"
+    val canAssign: Boolean get() = device?.hasPermission == true && serial != null && !ambiguous
+    val hasAction: Boolean get() = canAssign || device?.hasPermission == false || role != null
+}
 
 internal data class BridgeUiState(
-    val boards: List<BoardRowState> = Side.entries.map { BoardRowState(it) },
+    val boards: List<BoardRowState> = emptyList(),
     val address: String? = null,
     val status: BridgeStatus = BridgeStatus.Stopped,
-    val usbPermissionRequired: Boolean = false,
     val startOnBoot: Boolean = false,
     val warning: String? = null
 )
@@ -161,7 +166,7 @@ internal sealed interface BridgeDialog {
     data class Option(val label: String, val select: () -> Unit)
     data class Choose(val title: String, val options: List<Option>) : BridgeDialog
     data class Firmware(
-        val side: Side,
+        val side: BoardSlot,
         val version: FirmwareVersion? = null,
         val error: String? = null
     ) : BridgeDialog
@@ -177,14 +182,15 @@ internal fun SkylightTheme(content: @Composable () -> Unit) {
 @Composable
 internal fun BridgeScreen(
     state: BridgeUiState,
-    onManage: (Side) -> Unit,
+    onManage: (BoardRowState) -> Unit,
     onToken: () -> Unit,
     onEvents: () -> Unit,
     onToggle: () -> Unit,
     onToggleBoot: () -> Unit
 ) {
-    val first = remember { FocusRequester() }
-    val second = remember { FocusRequester() }
+    val actionKeys = state.boards.filter(BoardRowState::hasAction).map(BoardRowState::key)
+    val boardFocus = remember(actionKeys) { actionKeys.associateWith { FocusRequester() } }
+    val lastBoard = boardFocus[actionKeys.lastOrNull()] ?: FocusRequester.Default
     val start = remember { FocusRequester() }
     val token = remember { FocusRequester() }
     val boot = remember { FocusRequester() }
@@ -226,60 +232,55 @@ internal fun BridgeScreen(
                 shape = PanelShape
             ) {
                 Column {
+                    BoardListHeading("Connected XIAOs")
+                    if (state.boards.none { it.device != null }) {
+                        Text(
+                            "Connect a XIAO with a USB data cable.",
+                            Modifier.padding(start = 22.dp, end = 22.dp, bottom = 18.dp),
+                            color = Muted
+                        )
+                    }
                     state.boards.forEachIndexed { index, board ->
-                        if (index > 0) {
-                            Box(
-                                Modifier.fillMaxWidth().padding(
-                                    horizontal = 20.dp
-                                ).height(1.dp).background(Line)
-                            )
-                        }
-                        val focus = if (board.side == Side.LEFT) {
-                            Modifier.focusRequester(first).focusProperties { down = second }
-                        } else {
-                            Modifier.focusRequester(second).focusProperties {
-                                up = first
-                                down =
-                                    start
+                        key(board.key) {
+                            if (board.device == null &&
+                                (index == 0 || state.boards[index - 1].device != null)
+                            ) {
+                                BoardListHeading("Saved assignments")
+                            }
+                            BoardRow(board) {
+                                val requester = boardFocus[board.key] ?: return@BoardRow
+                                val target = actionKeys.indexOf(board.key)
+                                val focus = Modifier.focusRequester(requester).focusProperties {
+                                    up = boardFocus[actionKeys.getOrNull(target - 1)]
+                                        ?: FocusRequester.Default
+                                    down = boardFocus[actionKeys.getOrNull(target + 1)] ?: start
+                                }
+                                val label = when {
+                                    board.device?.hasPermission == false -> "Authorize USB"
+                                    board.role == null -> "Assign role"
+                                    else -> "Manage role"
+                                }
+                                BridgeButton(
+                                    label,
+                                    focus.widthIn(min = 134.dp).semantics {
+                                        contentDescription =
+                                            "$label · ${board.serial ?: "USB ${board.device?.id}"}"
+                                    }
+                                ) { onManage(board) }
                             }
                         }
-                        BoardRow(board, compact) {
-                            val label = if (board.serial == null) "Assign USB" else "Manage USB"
-                            BridgeButton(
-                                label,
-                                focus.width(124.dp).semantics {
-                                    contentDescription =
-                                        board.side.label
-                                }
-                            ) { onManage(board.side) }
-                        }
-                    }
-                    if (state.usbPermissionRequired) {
-                        val usbMessage = if (state.status.active) {
-                            "Stop the bridge before authorizing a XIAO that needs USB access."
-                        } else {
-                            "A XIAO needs USB access. Choose Assign USB or Manage USB to authorize it."
-                        }
-                        Text(
-                            usbMessage,
-                            Modifier.padding(start = 22.dp, end = 22.dp, bottom = 13.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Amber
-                        )
                     }
                 }
             }
 
             val tokenFocus = Modifier.focusRequester(token).focusProperties {
                 right = start
-                up =
-                    second
+                up = lastBoard
                 down = events
             }
             val startFocus = Modifier.focusRequester(start).focusProperties {
                 left = token
-                up =
-                    second
+                up = lastBoard
                 down = boot
             }
             val actions: @Composable () -> Unit = {
@@ -312,13 +313,12 @@ internal fun BridgeScreen(
             val warning = (state.status as? BridgeStatus.Failed)?.message ?: state.warning
             val note = warning ?: when {
                 state.status == BridgeStatus.Running ->
-                    "Home Assistant uses the access token to reach each skylight."
+                    "Home Assistant uses the access token to reach assigned boards."
 
-                state.boards.any {
-                    it.connected
-                } -> "Start the bridge to accept commands from Home Assistant."
+                state.boards.any { it.canAssign && it.role != null } ->
+                    "Start the bridge to accept commands from Home Assistant."
 
-                else -> "Connect one XIAO at a time to assign LEFT and RIGHT."
+                else -> "Assign a connected XIAO to a role to start the bridge."
             }
             val bootFocus = Modifier.focusRequester(boot).focusProperties {
                 up = start
@@ -360,7 +360,9 @@ internal fun BridgeScreen(
         }
     }
 
-    LaunchedEffect(Unit) { first.requestFocus() }
+    LaunchedEffect(Unit) {
+        (boardFocus[actionKeys.firstOrNull()] ?: start).requestFocus()
+    }
 }
 
 @Composable
@@ -398,7 +400,17 @@ private fun BridgeStateBadge(status: BridgeStatus) {
 }
 
 @Composable
-private fun BoardRow(board: BoardRowState, compact: Boolean, action: @Composable () -> Unit) {
+private fun BoardListHeading(label: String) {
+    Text(
+        label,
+        Modifier.padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = Muted
+    )
+}
+
+@Composable
+private fun BoardRow(board: BoardRowState, action: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(horizontal = 22.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -406,7 +418,7 @@ private fun BoardRow(board: BoardRowState, compact: Boolean, action: @Composable
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                board.side.label,
+                board.serial ?: "XIAO · USB ${board.device?.id}",
                 color = Ink,
                 style = MaterialTheme.typography.titleMedium,
                 letterSpacing = 0.65.sp
@@ -416,38 +428,28 @@ private fun BoardRow(board: BoardRowState, compact: Boolean, action: @Composable
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val status = when {
-                    board.connected -> "Connected"
-                    board.serial != null -> "Unavailable"
-                    else -> "No board assigned"
+                    board.device == null -> "Unavailable"
+                    !board.device.hasPermission -> "USB access needed"
+                    board.ambiguous -> "Duplicate serial number"
+                    board.serial == null -> "Serial number unavailable"
+                    else -> "Connected"
                 }
                 Box(
-                    Modifier.size(5.dp).background(if (board.connected) Lime else Line, CircleShape)
+                    Modifier.size(5.dp).background(if (board.canAssign) Lime else Line, CircleShape)
                 )
                 Text(
                     status,
-                    color = if (board.connected) Lime else Muted,
+                    color = if (board.canAssign) Lime else Muted,
                     style = MaterialTheme.typography.bodyMedium
                 )
-                board.serial?.let {
+                if (board.serial != null && !board.ambiguous) {
                     Text(
-                        it,
+                        board.role?.roleName ?: "Unassigned",
                         color = Muted,
-                        fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
             }
-        }
-        if (!compact) {
-            Text(
-                "/${board.side.route}/status",
-                color = Muted,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(112.dp).background(Background, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            )
         }
         action()
     }
@@ -611,8 +613,9 @@ private fun SkylightBridgePreview() {
         BridgeScreen(
             state = BridgeUiState(
                 boards = listOf(
-                    BoardRowState(Side.LEFT, "DEMO-LEFT", connected = true),
-                    BoardRowState(Side.RIGHT)
+                    BoardRowState("DEMO-LEFT", BoardSlot.LEFT, AttachedXiao(1, "DEMO-LEFT")),
+                    BoardRowState("DEMO-SPARE", device = AttachedXiao(2, "DEMO-SPARE")),
+                    BoardRowState("DEMO-PRINTER", BoardSlot.PRINTER)
                 ),
                 address = "http://bravia.example.invalid:8787"
             ),

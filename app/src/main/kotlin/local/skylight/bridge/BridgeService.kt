@@ -140,7 +140,8 @@ class BridgeService : Service() {
             token = config::token,
             trustedClient = { config.trustedClient },
             health = { health(config, boards, startedAt) },
-            socketFactory = sockets
+            socketFactory = sockets,
+            sendPrinterStatus = boards::sendPrinterStatus
         ) { side, command ->
             try {
                 boards.send(side, command)
@@ -181,9 +182,9 @@ class BridgeService : Service() {
     }
 
     private fun connections(boards: XiaoBoards) =
-        Side.entries.associateWith { boards.find(it) != null }
+        BoardSlot.entries.associateWith { boards.find(it) != null }
 
-    private fun watchUsb(boards: XiaoBoards, initialConnections: Map<Side, Boolean>) {
+    private fun watchUsb(boards: XiaoBoards, initialConnections: Map<BoardSlot, Boolean>) {
         serviceScope.launch {
             var previous = initialConnections
             while (isActive) {
@@ -201,9 +202,14 @@ class BridgeService : Service() {
     }
 
     private fun health(config: BridgeConfig, boards: XiaoBoards, startedAt: Long): BridgeHealth {
-        val slots = connections(boards).entries.associate { (side, connected) ->
-            side.route to SlotHealth(assigned = config.serial(side) != null, connected = connected)
+        val slots = connections(boards).filterKeys {
+            it != BoardSlot.PRINTER ||
+                config.serial(it) != null
         }
+            .entries.associate { (side, connected) ->
+                side.route to
+                    SlotHealth(assigned = config.serial(side) != null, connected = connected)
+            }
         val assigned = slots.values.filter(SlotHealth::assigned)
         return BridgeHealth(
             healthy = assigned.isNotEmpty() && assigned.all(SlotHealth::connected),

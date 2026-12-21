@@ -23,6 +23,15 @@ internal data class BridgeHealth(
 @Serializable
 internal data class SlotHealth(val assigned: Boolean, val connected: Boolean)
 
+internal enum class PrinterLightStatus(val route: String, val command: String) {
+    IDLE("idle", "I"),
+    ACTIVE("active", "A"),
+    PAUSED("paused", "P"),
+    FINISHED("finished", "F"),
+    ERROR("error", "E"),
+    UNKNOWN("unknown", "U")
+}
+
 @Serializable
 internal data class SkylightReply(
     val event: String,
