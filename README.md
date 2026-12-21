@@ -2,18 +2,18 @@
 
 <img src="docs/skylight-bridge-icon.png" alt="Skylight Bridge app icon" width="96" height="96">
 
-A Kotlin Android TV app with a Jetpack Compose and TV Material 3 interface that accepts authenticated local HTTP or HTTPS requests and sends them to two
-Seeed XIAO MG24 boards running the Velux firmware. Assign each connected board a role
-in the TV app. Assignments are saved by USB serial number. The app exchanges commands with the existing
-firmware over USB at 115200 8N1. An optional third XIAO displays Bambu A1 print status
-on its onboard LED.
+Skylight Bridge is an Android TV app that forwards authenticated Home Assistant
+requests to Seeed XIAO MG24 boards over USB. Two roles control Velux skylights and
+a third displays Bambu A1 print status on the board's orange LED. Assign the roles
+you use in the TV app. Skylight saves each assignment by USB serial number.
 
 See [Hardware and deployment](docs/setup.md) for the exact XIAO model, board
 assignments, signal path, and Home Assistant handoff.
 
 ## Setup on the TV
 
-1. Install the signed APK and open **Skylight Bridge** from Apps.
+1. Install the signed APK and open **Skylight Bridge** from Apps. The app version
+   appears in the bottom-right corner.
 2. Plug in your boards. Under **Connected XIAOs**, select **Authorize USB** on each
    board that needs permission. Android reveals its serial number after approval.
 3. Select **Assign role** on each board and choose **Left skylight**, **Right skylight**,
@@ -26,12 +26,11 @@ Use **Manage role** to change or remove an assignment while the bridge is stoppe
 When a board is unplugged, its role stays under **Saved assignments**. It regains
 that role when it reconnects with USB permission, even on a different port.
 
-The bridge uses a foreground service. Turn on **Start on boot** if you want the bridge
-to start after a TV reboot. It starts only if Android can see at least one assigned
-board and has already granted the app USB access. If the board needs permission again,
-open the app to authorize it and select **Start bridge**. Boot startup only starts the
-listener. The TV's standby policy determines whether USB and Wi-Fi stay
-available with the screen off.
+Turn on **Start on boot** to start the bridge after a TV reboot. At boot, Android
+must see at least one assigned board with USB permission. If the bridge is stopped,
+open the app, authorize the board if prompted, and select **Start bridge**. Check
+the bridge again after installing an app update. USB and network availability with
+the screen off depend on the TV's standby settings.
 
 Open **Manage role → Check firmware version** for an assigned skylight board to read its
 RAIL version and build timestamp. The check can run while the bridge is active
@@ -45,15 +44,15 @@ starts with HTTP on port 8787. It can serve [HTTPS directly on the TV](#https-on
 on port 8788 after you install a certificate. Both listeners require the bearer token.
 Keep the endpoint on your LAN and avoid forwarding either port to the internet.
 
-Start by reading status.
+Start with the health endpoint. It works with either type of board.
 
 ```sh
 curl --fail-with-body --header "Authorization: Bearer $SKYLIGHT_TOKEN" \
-  "$SKYLIGHT_URL/left/status"
+  "$SKYLIGHT_URL/health"
 ```
 
-Replace `left` with `right` for the other endpoint. Add the authorization header to each
-Home Assistant command and pin each cover to its path.
+For skylight status and movement, use the path for the assigned role. Include the
+authorization header with every request.
 
 | Method | Path | Function |
 | --- | --- | --- |
@@ -70,11 +69,11 @@ travel at the skylight during setup. Position is the last target the board sent 
 Missing boards return HTTP 503. USB and serial failures return HTTP 502 or 504.
 Responses include the event, action, position, and paired state.
 
-The health endpoint uses the same bearer token and checks USB access without sending
-a serial or radio command. It returns `healthy: false` if an assigned board is
-unavailable. The Home Assistant health sensor polls every 30 seconds and becomes
-unavailable if the bridge cannot be reached. Healthy USB connectivity does not
-confirm that the motor can receive radio commands.
+The health endpoint checks USB access without sending a serial or radio command.
+It reports `healthy: true` when at least one board is assigned and every assigned
+board is connected and authorized. The Home Assistant health sensor polls every
+30 seconds and becomes unavailable if it cannot reach the bridge. Verify skylight
+movement separately at the motor.
 
 Open **Recent events** on the TV to see up to 60 boot, service, USB availability,
 and command error events. The log survives app restarts and contains no access
@@ -87,24 +86,44 @@ tokens or board serial numbers.
    set to **None**. Skip this if the board already runs the A1 status light sketch.
 2. Connect the XIAO to the TV device with a USB data cable. On a Google TV
    Streamer (4K), connect a compatible USB-C hub with power delivery to the
-   Streamer, then connect its power adapter and the XIAO to the hub.
+   Streamer, then connect its power adapter and the XIAO to the hub. See
+   [Wireless ADB and installation](docs/setup.md#printer-light-on-google-tv-streamer).
 3. In Skylight Bridge, stop the bridge if running. Find the XIAO under **Connected XIAOs**,
    authorize it, and use **Assign role → Printer light**. Select **Start bridge**.
-4. Copy [the Home Assistant package](homeassistant/bambu_a1_light.yaml) into your
-   configured packages directory. Replace the three example entity IDs in both
-   the trigger and template with your printer's Print Status, Print Error, and
-   Online entities. Add these entries to Home Assistant's `secrets.yaml` using the
-   Streamer's bridge address and Skylight access token, then check the configuration
-   and restart Home Assistant.
+4. Replace the three example entity IDs in both the trigger and template in
+   [the Home Assistant example](homeassistant/bambu_a1_light.yaml) with your printer's
+   **Print Status**, **Print Error**, and **Online** entity IDs.
+5. Install the example as a package or merge it into your existing configuration
+   as described below.
 
-   ```yaml
-   skylight_printer_status_url: "https://streamer.example.invalid:8788/printer/status/{{ light_state }}"
-   skylight_printer_authorization: "Bearer YOUR_SKYLIGHT_ACCESS_TOKEN"
-   ```
+### Configure Home Assistant
 
-Home Assistant sends updates on state changes and every five seconds. The XIAO
-shows no status after about 14 seconds without an update. The TV's standby settings
-determine whether the bridge can receive heartbeats while the display is off.
+If you use packages, save the example in your configured packages directory. To use
+the File Editor with separate YAML files, add the `skylight_printer_status` entry under
+the `rest_command:` mapping in `configuration.yaml` or its included file. Add the
+`rest_command:` heading once if needed. Append the automation list item starting at
+`- id: skylight_bambu_a1_status_light` to `automations.yaml`, aligned with the existing
+list items. If both sections live in `configuration.yaml`, merge each entry under its
+existing section heading.
+
+Add these entries to `secrets.yaml`. Use the address displayed by Skylight on the
+Streamer, followed by `/printer/status/{{ light_state }}`. The example uses the
+default LAN HTTP listener. For HTTPS, use the certificate hostname and port 8788.
+
+```yaml
+skylight_printer_status_url: "http://streamer.example.invalid:8787/printer/status/{{ light_state }}"
+skylight_printer_authorization: "Bearer YOUR_SKYLIGHT_ACCESS_TOKEN"
+```
+
+Use **Developer Tools → YAML → Check configuration**, then run `rest_command.reload`
+and `automation.reload` from **Developer Tools → Actions**. If you are enabling
+packages for the first time, restart Home Assistant after checking the configuration.
+Confirm **Send Bambu A1 status to the printer light** is enabled and check its traces
+for successful runs. You can assign the automation to an area in its settings.
+
+Home Assistant sends updates on state changes and every five seconds. A successful
+request returns HTTP 204 after the board acknowledges the status. The XIAO shows no
+status after about 14 seconds without an update.
 
 | LED pattern | Printer status |
 | --- | --- |
@@ -117,7 +136,8 @@ determine whether the bridge can receive heartbeats while the display is off.
 
 ## Build and test
 
-Use Java 17 or newer and Android SDK 37.1.
+The app uses Kotlin, Jetpack Compose, and TV Material 3. Build it with Java 17 or
+newer and Android SDK 37.1.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug ktlintCheck
@@ -151,10 +171,10 @@ adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command boot --ez enabled true
 
-# Save assignments together. Omit any slot to keep its current assignment.
+# Save assignments together after stopping the bridge. Omit any role to keep its assignment.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command configure \
-  --es left LEFT_USB_SERIAL --es right RIGHT_USB_SERIAL
+  --es left LEFT_USB_SERIAL --es right RIGHT_USB_SERIAL --es printer PRINTER_USB_SERIAL
 
 # Request USB access if Android has not granted it. Use the integer ID from status.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
@@ -167,7 +187,7 @@ adb shell am start-foreground-service -n local.skylight.bridge/.BridgeService \
 # Stop without opening the app.
 adb shell am stopservice -n local.skylight.bridge/.BridgeService
 
-# Forget one assignment after stopping the bridge.
+# Forget one assignment after stopping the bridge. Choose left, right, or printer.
 adb shell am broadcast -n local.skylight.bridge/.BridgeAdminReceiver \
   -a local.skylight.bridge.MANAGE --es command unassign --es side right
 
@@ -185,7 +205,9 @@ request. To read the existing Home Assistant access token, use `--es command tok
 with the same broadcast. Only that explicit command includes the credential in its output.
 To rotate it, use **Access token → Rotate token** on the TV or use
 `--es command rotate_token`. New requests reject the old token immediately. Update
-`velux_bravia_authorization` in Home Assistant and restart Home Assistant to load it.
+the authorization secret for each Home Assistant client that uses that bridge, such
+as `velux_bravia_authorization` or `skylight_printer_authorization`. Reload the affected
+Home Assistant configuration and check that updates resume.
 
 The IP restriction takes effect immediately and is off by default. Use a stable source IP
 for Home Assistant, and check the bridge health sensor after applying it. If Home Assistant
