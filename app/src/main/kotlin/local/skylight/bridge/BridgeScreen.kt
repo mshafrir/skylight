@@ -204,7 +204,8 @@ internal fun BridgeScreen(
     ) {
         val compact = maxWidth < 640.dp
         Column(
-            Modifier.widthIn(max = 1040.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = 1040.dp).fillMaxWidth().padding(bottom = 32.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (compact) 24.dp else 64.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(21.dp)
         ) {
@@ -358,6 +359,13 @@ internal fun BridgeScreen(
                 }
             }
         }
+        Text(
+            "v${BuildConfig.VERSION_NAME}",
+            Modifier.align(Alignment.BottomEnd)
+                .padding(end = if (compact) 24.dp else 48.dp, bottom = 14.dp),
+            color = Muted,
+            style = MaterialTheme.typography.labelSmall
+        )
     }
 
     LaunchedEffect(Unit) {
